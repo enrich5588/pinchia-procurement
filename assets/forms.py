@@ -84,6 +84,7 @@ class AssetForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["department"].required = True
         self.fields["total"].initial = (
             self.instance.total if self.instance.pk else self.initial.get("total", 0)
         )
@@ -158,6 +159,7 @@ class AssetRegistrationForm(forms.ModelForm):
 
     def __init__(self, *args, department, target_asset=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["department"].required = True
         self.fields["total"].initial = (
             self.instance.total if self.instance.pk else self.initial.get("total", 0)
         )
@@ -343,7 +345,7 @@ class AssetImportPreviewRowForm(forms.Form):
         cleaned = super().clean()
         if not cleaned.get("include"):
             return cleaned
-        for field in ("asset_no", "name", "company", "category", "quantity", "department", "purchase_date"):
+        for field in ("asset_no", "name", "company", "category", "quantity", "purchase_date"):
             if cleaned.get(field) in (None, ""):
                 self.add_error(field, "此欄位為必要欄位。")
         asset_no = cleaned.get("asset_no")
@@ -443,7 +445,7 @@ class RegistrationImportPreviewRowForm(forms.Form):
         if not cleaned.get("include"):
             return cleaned
         for field in (
-            "name", "company", "category", "quantity", "department",
+            "name", "company", "category", "quantity",
             "purchase_date",
         ):
             if cleaned.get(field) in (None, ""):

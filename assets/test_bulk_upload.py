@@ -123,7 +123,7 @@ class AssetBulkUploadTests(OpenPanelsTestCase):
             self.preview_post_data(batch),
         )
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "此欄位為必要欄位")
+        self.assertIn("department", response.context["formset"].forms[1].errors)
         self.assertEqual(Asset.objects.count(), 0)
 
     def test_missing_required_row_is_skipped_and_reported(self):
@@ -283,3 +283,17 @@ class AssetBulkUploadTests(OpenPanelsTestCase):
             _cell_image_paths(content, SHEET_NAME),
             {"P2": "xl/media/image1.png"},
         )
+
+    def test_bulk_import_allows_blank_department(self):
+        client = self.client_for(self.manager)
+        row = self.valid_row()
+        row[12] = ""
+        response = client.post(reverse("asset_bulk_upload"), {"excel_file": workbook_upload([row])})
+        batch = AssetImportBatch.objects.latest("pk")
+        self.assertEqual(len(batch.rows), 1)
+        self.assertFalse(batch.skipped)
+        response = client.post(reverse("asset_bulk_upload_preview", args=[batch.pk]), self.preview_post_data(batch))
+        self.assertEqual(response.status_code, 302)
+        record = Asset.objects.get()
+        self.assertIsNone(record.department_id)
+        self.assertEqual(record.custodian, self.staff)

@@ -52,7 +52,7 @@ class Asset(AuditedModel):
         "合計", max_digits=13, decimal_places=2, default=0, editable=False
     )
     department = models.ForeignKey(
-        Department, on_delete=models.PROTECT, related_name="assets", verbose_name="所屬部門"
+        Department, on_delete=models.PROTECT, related_name="assets", verbose_name="所屬部門", null=True, blank=True
     )
     custodian = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -98,7 +98,7 @@ class Asset(AuditedModel):
 
     def clean(self):
         super().clean()
-        if self.custodian and user_department(self.custodian) != self.department:
+        if self.department_id and self.custodian and user_department(self.custodian) != self.department:
             raise ValidationError({"custodian": "保管人員必須屬於財產的所屬部門。"})
 
 
@@ -184,7 +184,7 @@ class AssetRegistration(AuditedModel):
     )
     department = models.ForeignKey(
         Department, on_delete=models.PROTECT, related_name="asset_registrations",
-        verbose_name="所屬部門",
+        verbose_name="所屬部門", null=True, blank=True,
     )
     custodian = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
@@ -250,5 +250,5 @@ class AssetRegistration(AuditedModel):
 
     def clean(self):
         super().clean()
-        if self.custodian_id and user_department(self.custodian) != self.department:
+        if self.department_id and self.custodian_id and user_department(self.custodian) != self.department:
             raise ValidationError({"custodian": "保管人員必須屬於所選部門。"})

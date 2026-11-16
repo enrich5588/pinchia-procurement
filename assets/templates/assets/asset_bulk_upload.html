@@ -16,7 +16,7 @@
   <h2>欄位對應</h2><dl class="kv">
     <div><dt>進貨日期</dt><dd>採購日期</dd></div><div><dt>公司代碼</dt><dd>公司</dd></div>
     <div><dt>資產名稱</dt><dd>財產類別</dd></div><div><dt>型號＋規格</dt><dd>財產規格型號（分行合併）</dd></div>
-    <div><dt>商品名稱</dt><dd>財產名稱</dd></div><div><dt>部門／使用者</dt><dd>所屬部門／保管人員</dd></div><div><dt>圖檔</dt><dd>財產圖片</dd></div>
+    <div><dt>商品名稱</dt><dd>財產名稱</dd></div><div><dt>部門／使用者</dt><dd>所屬部門（選填）／保管人員</dd></div><div><dt>圖檔</dt><dd>財產圖片</dd></div>
   </dl>
   <p class="subtitle">財產編號為比對 key，忽略前後空白與英文大小寫。公司支援 PCA、PCB、PCC 或公司名稱；只有年份的日期會轉為該年 1 月 1 日。</p>
   {% if import_errors %}<div class="hint error" role="alert"><div><strong>無法匯入，請修正以下資料</strong><ul>{% for error in import_errors %}<li>{{ error }}</li>{% endfor %}</ul></div></div>{% endif %}

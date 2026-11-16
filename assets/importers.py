@@ -335,8 +335,6 @@ def prepare_asset_workbook(upload, *, fallback_department=None):
                 required_missing.append("資產名稱")
             if not name:
                 required_missing.append("商品名稱")
-            if not source_department:
-                required_missing.append("部門")
             if not asset_no or asset_no.startswith("#"):
                 required_missing.append("財產編號")
             if required_missing:
@@ -384,7 +382,7 @@ def prepare_asset_workbook(upload, *, fallback_department=None):
                 "quantity": _text(value(row_values, "數量")) or "1",
                 "unit_price": _text(value(row_values, "單價")) if "單價" in headers else "",
                 "business_tax": _text(value(row_values, "營業稅")) if "營業稅" in headers else "",
-                "department": department.pk if department else None,
+                "department": department.pk if department else ("unknown:" + source_department if source_department else None),
                 "custodian": custodian.pk if custodian else None,
                 "purchase_date": purchase_date,
                 "notes": "；".join(notes),
@@ -468,8 +466,6 @@ def prepare_registration_workbook(upload, *, fallback_department=None):
                 required_missing.append("資產名稱")
             if not name:
                 required_missing.append("商品名稱")
-            if not source_department:
-                required_missing.append("部門")
             if required_missing:
                 skipped.append(
                     f"第 {row_number} 列缺少必要欄位：{', '.join(required_missing)}，已跳過。"
@@ -515,7 +511,7 @@ def prepare_registration_workbook(upload, *, fallback_department=None):
                 "quantity": _text(value(row_values, "數量")) or "1",
                 "unit_price": _text(value(row_values, "單價")) if "單價" in headers else "",
                 "business_tax": _text(value(row_values, "營業稅")) if "營業稅" in headers else "",
-                "department": department.pk if department else None,
+                "department": department.pk if department else ("unknown:" + source_department if source_department else None),
                 "custodian": custodian.pk if custodian else None,
                 "purchase_date": purchase_date,
                 "notes": "；".join(notes),
@@ -752,7 +748,7 @@ def import_asset_workbook(upload, actor, *, fallback_department=None):
                 row_errors.append("資產名稱不可空白")
             if not company:
                 row_errors.append("公司代碼無法對應公司")
-            if not department:
+            if source_department and not department:
                 row_errors.append("部門不存在")
             if custodian_text and not custodian:
                 if fallback_department:
