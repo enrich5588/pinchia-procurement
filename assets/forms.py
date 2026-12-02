@@ -8,6 +8,10 @@ from organization.models import Department, user_department
 from .models import Asset, AssetImage, AssetRegistration
 
 
+MAX_IMAGE_UPLOADS = 10
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+
+
 class MultipleImageInput(forms.FileInput):
     allow_multiple_selected = True
 
@@ -19,11 +23,11 @@ class MultipleImageField(forms.ImageField):
         if not data:
             return []
         files = data if isinstance(data, (list, tuple)) else [data]
-        if len(files) > 10:
+        if len(files) > MAX_IMAGE_UPLOADS:
             raise forms.ValidationError("每次最多上傳 10 張圖片。")
         cleaned = []
         for upload in files:
-            if upload.size > 5 * 1024 * 1024:
+            if upload.size > MAX_IMAGE_BYTES:
                 raise forms.ValidationError("每張圖片不可超過 5 MB。")
             image = super().clean(upload, initial)
             if image.image.format not in {"JPEG", "PNG", "WEBP", "GIF"}:

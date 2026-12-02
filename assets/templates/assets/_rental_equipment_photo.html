@@ -1,0 +1,4 @@
+{% url 'rental_equipment_image' photo.pk as photo_url %}
+<a href="{{ photo_url }}" target="_blank" rel="noopener">
+  <img src="{{ photo_url }}" alt="{{ equipment_name }} 圖片 {{ number }}" loading="lazy">
+</a>

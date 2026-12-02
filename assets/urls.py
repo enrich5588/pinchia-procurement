@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import rental_views, views
 
 
 urlpatterns = [
@@ -27,6 +27,15 @@ urlpatterns = [
     path("registrations/<int:pk>/cancel/", views.registration_cancel, name="registration_cancel"),
     path("registrations/<int:pk>/approve/", views.registration_approve, name="registration_approve"),
     path("database-monitor/", views.database_monitor, name="database_monitor"),
+    path("rentals/", rental_views.rental_list, name="rental_list"),
+    path("rentals/new/", rental_views.rental_create, name="rental_create"),
+    path("rentals/schedule/", rental_views.rental_schedule_redirect, name="rental_schedule"),
+    path("rentals/equipment/", rental_views.rental_catalog, name="rental_catalog"),
+    path("rentals/equipment/new/", rental_views.rental_equipment_edit, name="rental_equipment_create"),
+    path("rentals/equipment/images/<int:pk>/", rental_views.rental_equipment_image, name="rental_equipment_image"),
+    path("rentals/equipment/<int:pk>/edit/", rental_views.rental_equipment_edit, name="rental_equipment_edit"),
+    path("rentals/<int:pk>/", rental_views.rental_detail, name="rental_detail"),
+    path("rentals/<int:pk>/<slug:action>/", rental_views.rental_action, name="rental_action"),
     path("<int:pk>/", views.asset_detail, name="asset_detail"),
     path("<int:pk>/revise/", views.asset_revise, name="asset_revise"),
     path("<int:pk>/edit/", views.asset_edit, name="asset_edit"),

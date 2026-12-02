@@ -1,0 +1,77 @@
+.rental-equipment-choices {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.rental-equipment-choices legend { padding: 0 6px; font-size: 13px; font-weight: 600; }
+.rental-equipment-choices [id="id_equipment"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.rental-equipment-choices label {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  height: 100%;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.rental-equipment-choices label:has(:checked) { background: var(--blue-soft); border-color: var(--blue); }
+.rental-equipment-choices input { flex: none; margin-top: 2px; }
+.rental-form .field input[type="checkbox"] { width: 18px; height: 18px; min-height: 0; }
+.rental-form .rental-image-upload { min-width: 0; margin: 0; }
+.rental-image-upload > .rental-camera-upload { display: none; margin-top: 14px; }
+.rental-camera-control { position: relative; }
+.rental-camera-control label { cursor: pointer; }
+.rental-camera-control input:focus-visible ~ label { outline: 2px solid var(--blue); outline-offset: 3px; }
+[data-rental-camera] [data-camera-previews]:empty, [data-rental-camera] [data-camera-status]:empty { display: none; }
+.rental-image-upload [data-image-preview]:empty { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .rental-image-upload > .rental-camera-upload { display: flex; }
+}
+.rental-detail-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; }
+.rental-item-list { list-style: none; margin: 0; }
+.rental-item-list li + li { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.rental-item-list span { display: block; margin-top: 3px; color: var(--muted); }
+.rental-item-list li { overflow-wrap: anywhere; }
+.rental-detail-meta, .rental-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.rental-detail-meta { margin-top: 9px; color: var(--muted); font-size: 12px; }
+.rental-form button:disabled { cursor: not-allowed; opacity: .6; }
+.rental-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.rental-hour-field { border: 0; margin: 0; padding: 0; }
+.rental-hour-field legend { font-size: 12px; font-weight: 500; padding: 0; margin-bottom: 7px; }
+.rental-hour-inputs { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px; }
+.rental-period-filter .rental-hour-field { flex: 1; }
+#rental-schedule { display: flex; flex-direction: column; max-height: 800px; }
+#rental-schedule > :not(.rental-week-scroll) { flex-shrink: 0; }
+.rental-schedule-notice { padding: 14px 22px 0; }
+.rental-week-scroll { min-height: 0; overflow: auto; border-top: 1px solid var(--line); }
+.rental-week-grid { min-width: 700px; table-layout: fixed; border-collapse: separate; border-spacing: 0; background: #fff; }
+.rental-week-grid th, .rental-week-grid td { padding: 7px 9px; border-right: 1px solid var(--line); }
+.rental-week-grid th:last-child, .rental-week-grid td:last-child { border-right: 0; }
+.rental-week-grid thead th { position: sticky; top: 0; z-index: 2; height: 46px; text-align: center; font-size: 13px; color: var(--navy); }
+.rental-week-grid th:first-child { position: sticky; left: 0; width: 62px; }
+.rental-week-grid thead th:first-child { z-index: 3; }
+.rental-week-grid tbody th { z-index: 1; text-align: right; font-variant-numeric: tabular-nums; }
+.rental-week-grid tbody td { height: 37px; vertical-align: top; border-bottom: 1px solid var(--line); }
+.rental-week-grid tbody tr:hover { background: transparent; }
+.rental-week-grid thead .rental-week-today { background: #e0f2fc; color: #075985; }
+.rental-week-grid tbody .rental-week-today { background: #f0f8fd; }
+.rental-week-booking { display: grid; gap: 2px; padding: 4px 7px; border-radius: 5px; overflow-wrap: anywhere; color: var(--blue); background: var(--blue-soft); }
+.rental-week-booking + .rental-week-booking { margin-top: 4px; }
+.rental-week-booking.reserved { color: #805c23; background: var(--gold-soft); }
+.rental-week-booking.returned { color: var(--green); background: var(--green-soft); }
+.rental-week-booking.overdue { color: var(--red); background: var(--red-soft); }
+.rental-week-booking span { font-size: 10px; }
+#rental-schedule, #rental-records { scroll-margin-top: 84px; }
+@media (max-width: 760px) {
+  .rental-detail-grid { grid-template-columns: 1fr; gap: 0; }
+  .rental-period-filter .rental-hour-field { grid-column: 1 / -1; }
+  .rental-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

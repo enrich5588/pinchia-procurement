@@ -21,6 +21,8 @@ def _section(url_name):
         return "equipment"
     if url_name.startswith("registration"):
         return "registrations"
+    if url_name.startswith("rental_"):
+        return "rentals"
     if url_name.startswith("asset"):
         return "assets"
     if url_name.startswith("collaboration"):
@@ -63,16 +65,18 @@ def shell_context(request):
         pending = _pending_approvals(user)
     access = {}
     if authenticated:
+        from assets.permissions import can_view_rental_schedule
         from organization.permissions import has_permission
         access = {key: has_permission(user, f"{key}.access") for key in [
             "supplies", "equipment", "assets", "registrations", "collaboration", "approvals",
         ]}
+        access["rental_schedule"] = access["assets"] or can_view_rental_schedule(user)
     mobile = ""
     if section == "overview":
         mobile = "overview"
     elif section in {"supplies", "equipment"}:
         mobile = "apply"
-    elif section in {"assets", "registrations"}:
+    elif section in {"assets", "registrations", "rentals"}:
         mobile = "assets"
     elif section == "approvals":
         mobile = "approvals"
@@ -82,6 +86,7 @@ def shell_context(request):
         "equipment": "採購申請",
         "assets": "資產管理",
         "registrations": "資產管理",
+        "rentals": "設備租借",
         "collaboration": "協作專區",
         "approvals": "簽核管理",
         "monitor": "系統管理",

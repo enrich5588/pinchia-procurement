@@ -50,6 +50,7 @@
     <section class="panel">
       <div class="panel-head"><div><h2>快速建立申請</h2><p>選擇需要的表單，開始新的申請</p></div></div>
       <div class="quick-grid">
+        {% if shell.access.rental_schedule %}<a class="quick" href="{% url 'rental_list' %}">{% include "includes/icon.html" with name="clock" %}<span>設備租借<small>{% if shell.access.assets %}查詢設備與辦理租借{% else %}查詢設備租借時段{% endif %}</small></span></a>{% endif %}
         {% if can_apply %}
         <a class="quick" href="{% url 'supply_create' %}">{% include "includes/icon.html" with name="pen" %}<span>用品申請<small>日常辦公需求</small></span></a>
         {% elif can_manage %}

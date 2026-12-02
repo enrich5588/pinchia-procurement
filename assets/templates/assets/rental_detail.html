@@ -1,0 +1,77 @@
+{% extends "assets/rental_base.html" %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="eyebrow">資產管理／設備租借</p><h1>{{ rental.number }}</h1>
+    <div class="rental-detail-meta">{% include "assets/_rental_status.html" %}<span>申請於 {{ rental.created_at|date:"Y/m/d H:i" }}</span></div>
+  </div>
+  <div class="actions"><a class="btn secondary" href="{% url 'rental_list' %}">返回租借紀錄</a></div>
+</div>
+<div class="rental-detail-grid">
+  <section class="panel">
+    <div class="panel-head"><h2>借用資料</h2></div>
+    <div class="panel-body">
+      <dl class="kv">
+        <div><dt>租借人</dt><dd>{{ rental.borrower_name }}</dd></div>
+        <div><dt>聯絡電話</dt><dd>{{ rental.contact_phone }}</dd></div>
+        <div><dt>借用時間</dt><dd>{{ rental.start_at|date:"Y/m/d H:i" }}</dd></div>
+        <div><dt>預計歸還時間</dt><dd>{{ rental.due_at|date:"Y/m/d H:i" }}</dd></div>
+        {% if rental.checkout_at %}<div class="span-all"><dt>實際領用時間</dt><dd>{{ rental.checkout_at|date:"Y/m/d H:i" }}</dd></div>{% endif %}
+        <div class="span-all"><dt>借用用途</dt><dd>{{ rental.purpose|linebreaksbr }}</dd></div>
+      </dl>
+    </div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>設備與配件</h2></div>
+    <ul class="panel-body rental-item-list">
+      {% for item in rental.items.all %}
+      <li><strong>{{ item.equipment_label }}</strong>{% if item.accessories %}<span>{{ item.accessories }}</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </section>
+</div>
+{% if rental.returned_at or rental.cancellation_reason %}
+<section class="panel">
+  <div class="panel-head"><h2>{% if rental.returned_at %}歸還紀錄{% else %}取消紀錄{% endif %}</h2></div>
+  <div class="panel-body"><dl class="kv">
+    {% if rental.returned_at %}
+      <div><dt>實際歸還時間</dt><dd>{{ rental.returned_at|date:"Y/m/d H:i" }}</dd></div>
+      <div><dt>歸還人</dt><dd>{{ rental.returned_by_name }}</dd></div>
+      <div class="span-all"><dt>歸還狀況</dt><dd>{{ rental.return_condition|linebreaksbr }}</dd></div>
+    {% else %}<div class="span-all"><dt>取消原因</dt><dd>{{ rental.cancellation_reason }}</dd></div>{% endif %}
+  </dl></div>
+</section>
+{% endif %}
+{% if 'checkout' in actions %}
+<section class="panel decision-panel">
+  <div class="panel-head"><h2>設備領用</h2></div>
+  {% if not within_booking %}
+    <div class="panel-body"><p class="subtitle">請在預約期間內登記領用。未領用且已過期的預約可取消。</p></div>
+  {% else %}
+  <form class="form-actions" method="post" action="{% url 'rental_action' rental.pk 'checkout' %}">
+    {% csrf_token %}<button class="btn" type="submit">確認領用</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+{% if 'return' in actions %}
+<form class="panel decision-panel" method="post" action="{% url 'rental_action' rental.pk 'return' %}">
+  {% csrf_token %}
+  <div class="panel-head"><div><h2>登記歸還</h2><p>確認所有設備與配件已交回，並記錄使用狀況。</p></div></div>
+  <div class="panel-body">{{ return_form.non_field_errors }}<div class="form-grid">
+    {% for field in return_form %}<div{% if field.name == 'return_condition' %} class="span-all"{% endif %}>{% include "includes/model_field.html" %}</div>{% endfor %}
+  </div></div>
+  <div class="form-actions"><button class="btn" type="submit">確認歸還</button></div>
+</form>
+{% endif %}
+{% if 'cancel' in actions %}
+<details class="panel"{% if cancellation_form.errors %} open{% endif %}>
+  <summary>取消租借</summary>
+  <form method="post" action="{% url 'rental_action' rental.pk 'cancel' %}">
+    {% csrf_token %}
+    <div class="panel-body">{{ cancellation_form.non_field_errors }}{% for field in cancellation_form %}{% include "includes/model_field.html" %}{% endfor %}</div>
+    <div class="form-actions"><button class="btn secondary" type="submit">確認取消</button></div>
+  </form>
+</details>
+{% endif %}
+{% endblock %}

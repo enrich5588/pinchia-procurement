@@ -32,6 +32,7 @@
     <div class="nav-label">資產管理</div>
 {% if shell.access.assets %}    <a class="nav-link{% if shell.section == 'assets' %} active{% endif %}" href="{% url 'asset_list' %}"{% if shell.section == 'assets' %} aria-current="page"{% endif %}>{% include "includes/icon.html" with name="box" %}<span>財產清冊</span></a>{% endif %}
 {% if shell.access.registrations %}    <a class="nav-link{% if shell.section == 'registrations' %} active{% endif %}" href="{% url 'registration_list' %}"{% if shell.section == 'registrations' %} aria-current="page"{% endif %}>{% include "includes/icon.html" with name="file" %}<span>資產登記</span></a>{% endif %}
+{% if shell.access.rental_schedule %}    <a class="nav-link{% if shell.section == 'rentals' %} active{% endif %}" href="{% url 'rental_list' %}"{% if shell.section == 'rentals' %} aria-current="page"{% endif %}>{% include "includes/icon.html" with name="clock" %}<span>設備租借</span></a>{% endif %}
     <div class="nav-label">協作專區</div>
 {% if shell.access.collaboration %}    <a class="nav-link{% if shell.section == 'collaboration' %} active{% endif %}" href="{% url 'collaboration_task_list' %}"{% if shell.section == 'collaboration' %} aria-current="page"{% endif %}>{% include "includes/icon.html" with name="users" %}<span>協作案件</span></a>{% endif %}
     <div class="nav-label">簽核管理</div>

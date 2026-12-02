@@ -14,6 +14,10 @@ class AssetRegistrationStatus(models.TextChoices):
     CANCELLED = "cancelled", "取消"
 
 
+RENTAL_OPEN_HOUR = 8
+RENTAL_CLOSE_HOUR = 22
+
+
 # 資料庫監看頁的自動更新下拉選項：(傳入值, 顯示文字)
 DATABASE_MONITOR_REFRESH_OPTIONS = (
     ("0", "關閉"),

@@ -1,0 +1,20 @@
+<fieldset class="asset-image-section span-all rental-image-upload">
+  <legend>{{ gallery.label }}</legend>
+  <div class="field">
+    <label class="sr-only" for="{{ gallery.id_for_label }}">選擇圖片檔案</label>
+    {{ gallery }}
+    <small id="{{ gallery.auto_id }}_helptext">{{ gallery.help_text }}</small>
+    {{ gallery.errors }}
+    <div class="asset-image-grid" data-image-preview aria-live="polite"></div>
+  </div>
+  <div class="field rental-camera-upload" data-rental-camera>
+    <div class="rental-camera-control">
+      {{ camera }}
+      <label class="btn secondary" for="{{ camera.id_for_label }}">{{ camera.label }}</label>
+    </div>
+    <small id="{{ camera.auto_id }}_helptext">{{ camera.help_text }}</small>
+    <div class="asset-image-grid" data-camera-previews></div>
+    <div class="small" role="status" data-camera-status></div>
+  </div>
+  {{ camera.errors }}
+</fieldset>

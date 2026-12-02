@@ -8,7 +8,7 @@ from django.db import models
 
 from organization.models import Department, user_department
 from project_options.assets import AssetCategory, AssetRegistrationStatus
-from .storage import asset_image_path, asset_image_storage, asset_import_path
+from .storage import asset_image_path, asset_image_storage, asset_import_path, rental_equipment_image_path
 
 
 class AssetCompany(models.TextChoices):
@@ -100,6 +100,90 @@ class Asset(AuditedModel):
         super().clean()
         if self.department_id and self.custodian and user_department(self.custodian) != self.department:
             raise ValidationError({"custodian": "保管人員必須屬於財產的所屬部門。"})
+
+
+class RentalEquipment(AuditedModel):
+    code = models.CharField("設備編號", max_length=50, unique=True)
+    name = models.CharField("設備名稱", max_length=100)
+    specification = models.CharField("型號／識別", max_length=150, blank=True)
+    accessories = models.CharField("隨附配件", max_length=250, blank=True)
+    active = models.BooleanField("開放租借", default=True)
+
+    class Meta:
+        ordering = ["name", "code"]
+        verbose_name = "可租借設備"
+        verbose_name_plural = "可租借設備"
+
+    def __str__(self):
+        return " · ".join(filter(None, [self.code, self.name, self.specification]))
+
+
+class RentalEquipmentImage(AuditedModel):
+    equipment = models.ForeignKey(RentalEquipment, on_delete=models.CASCADE, related_name="images")
+    image = models.ImageField("圖片", storage=asset_image_storage, upload_to=rental_equipment_image_path)
+
+    class Meta:
+        ordering = ["pk"]
+        verbose_name = "租借設備圖片"
+        verbose_name_plural = "租借設備圖片"
+
+    def __str__(self):
+        return f"{self._meta.verbose_name} #{self.pk}"
+
+
+class EquipmentRental(AuditedModel):
+    class Status(models.TextChoices):
+        RESERVED = "reserved", "已預約"
+        BORROWED = "borrowed", "借用中"
+        RETURNED = "returned", "已歸還"
+        CANCELLED = "cancelled", "已取消"
+
+    applicant = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    borrower_name = models.CharField("租借人", max_length=100)
+    contact_phone = models.CharField("聯絡電話", max_length=50)
+    start_at = models.DateTimeField("借用時間")
+    due_at = models.DateTimeField("預計歸還時間")
+    purpose = models.TextField("借用用途", max_length=1000)
+    status = models.CharField("狀態", max_length=12, choices=Status.choices, default=Status.RESERVED)
+    checkout_at = models.DateTimeField("實際領用時間", null=True, blank=True)
+    returned_at = models.DateTimeField("實際歸還時間", null=True, blank=True)
+    returned_by_name = models.CharField("歸還人", max_length=100, blank=True)
+    return_condition = models.TextField("歸還狀況", max_length=1000, blank=True)
+    cancellation_reason = models.CharField("取消原因", max_length=300, blank=True)
+    created_at = models.DateTimeField("申請時間", auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        verbose_name = "設備租借單"
+        verbose_name_plural = "設備租借單"
+        constraints = [
+            models.CheckConstraint(condition=models.Q(due_at__gt=models.F("start_at")),
+                                   name="rental_due_after_start"),
+            models.CheckConstraint(condition=models.Q(returned_at__isnull=True) | models.Q(
+                checkout_at__isnull=False, returned_at__gte=models.F("checkout_at")
+            ), name="rental_return_on_or_after_checkout"),
+        ]
+
+    @property
+    def number(self):
+        return f"RL-{self.pk:06d}"
+
+    def __str__(self):
+        return self.number
+
+
+class EquipmentRentalItem(AuditedModel):
+    rental = models.ForeignKey(EquipmentRental, on_delete=models.CASCADE, related_name="items")
+    equipment = models.ForeignKey(RentalEquipment, on_delete=models.PROTECT, related_name="rental_items")
+    equipment_label = models.CharField("設備名稱與型號", max_length=310)
+    accessories = models.CharField("隨附配件", max_length=250, blank=True)
+
+    class Meta:
+        ordering = ["equipment_label", "pk"]
+        constraints = [models.UniqueConstraint(fields=["rental", "equipment"], name="unique_rental_equipment")]
+
+    def __str__(self):
+        return self.equipment_label
 
 
 class AssetImage(AuditedModel):

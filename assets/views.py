@@ -7,7 +7,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, connection, transaction
 from django.db.models import Count, Q
-from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -39,6 +39,7 @@ from .importers import (
 )
 from .models import Asset, AssetImage, AssetImportBatch, AssetRegistration
 from .permissions import can_manage_assets, can_manage_registrations, can_monitor_database
+from .storage import private_image_response
 from organization.permissions import has_permission
 from .services import (
     apply_registration_image_changes,
@@ -443,7 +444,7 @@ def asset_image(request, pk):
     visible_assets = _visible_assets(request.user)
     images = AssetImage.objects.select_related("asset").filter(asset__in=visible_assets)
     image = get_object_or_404(images, pk=pk)
-    return _image_response(image)
+    return private_image_response(image)
 
 
 @login_required
@@ -452,17 +453,7 @@ def registration_image(request, pk):
     images = AssetImage.objects.filter(registration__isnull=False)
     if not can_manage_registrations(request.user):
         images = images.filter(registration__applicant=request.user)
-    return _image_response(get_object_or_404(images, pk=pk))
-
-
-def _image_response(image):
-    try:
-        response = FileResponse(image.image.open("rb"))
-    except FileNotFoundError:
-        raise Http404("圖片不存在。")
-    response["Cache-Control"] = "private, no-store"
-    response["X-Content-Type-Options"] = "nosniff"
-    return response
+    return private_image_response(get_object_or_404(images, pk=pk))
 
 
 def _visible_assets(user):

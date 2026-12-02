@@ -1,0 +1,59 @@
+{% extends "assets/rental_base.html" %}
+{% load static %}
+{% block extra_head %}
+  {{ block.super }}
+  {% if form.is_multipart %}
+    <link rel="stylesheet" href="{% static 'assets/asset-form.css' %}">
+    <script src="{% static 'assets/asset-form.js' %}" defer></script>
+    <script src="{% static 'assets/rental-camera.js' %}" defer></script>
+  {% endif %}
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><p class="eyebrow">資產管理／設備租借</p><h1>{{ title }}</h1></div>
+  <div class="actions"><a class="btn secondary" href="{% url back_url %}">返回清單</a></div>
+</div>
+<form method="post" class="panel rental-form"{% if form.is_multipart %} enctype="multipart/form-data" data-asset-form{% endif %}>
+  {% csrf_token %}
+  <div class="panel-body">
+    {{ form.non_field_errors }}
+    <div class="form-grid">
+      {% for field in form %}
+        {% if field.name == 'equipment' %}
+          <fieldset class="rental-equipment-choices span-all"{% if field.errors %} aria-describedby="{{ field.auto_id }}_error"{% endif %}>
+            <legend>{{ field.label }} <span class="required">*</span></legend>
+            {% if has_equipment %}<p class="subtitle">可選多件設備，共用同一借用時段。時段無衝突時，送出即成立預約。</p>{{ field }}
+            {% else %}<p>目前沒有開放租借的設備。</p>{% endif %}
+            {{ field.errors }}
+          </fieldset>
+        {% elif field.name == 'start_at' or field.name == 'due_at' %}{% include "assets/_rental_hour_field.html" %}
+        {% elif field.name == 'images' %}
+          {% include "assets/_rental_equipment_upload.html" with gallery=field camera=form.camera_images only %}
+        {% elif field.name == 'remove_images' %}
+          {% with photos=field.field.queryset %}
+            {% if photos %}
+              <fieldset class="asset-image-section span-all">
+                <legend>現有圖片</legend>
+                <p>{{ field.help_text }}</p>
+                <div class="asset-image-grid">
+                  {% for photo in photos %}
+                    <div class="asset-image-item">
+                      {% include "assets/_rental_equipment_photo.html" with photo=photo equipment_name=form.instance.name number=forloop.counter only %}
+                      <label><input type="checkbox" name="{{ field.html_name }}" value="{{ photo.pk }}"{% if photo.pk|stringformat:"s" in field.value %} checked{% endif %}> 移除圖片 {{ forloop.counter }}</label>
+                    </div>
+                  {% endfor %}
+                </div>
+                {{ field.errors }}
+              </fieldset>
+            {% else %}{{ field.errors }}{% endif %}
+          {% endwith %}
+        {% elif field.name != 'camera_images' %}{% include "includes/model_field.html" %}{% endif %}
+      {% endfor %}
+    </div>
+  </div>
+  <div class="form-actions">
+    <a class="btn secondary" href="{% url back_url %}">返回</a>
+    <button class="btn" type="submit"{% if application and not has_equipment %} disabled{% endif %}>{{ submit }}</button>
+  </div>
+</form>
+{% endblock %}

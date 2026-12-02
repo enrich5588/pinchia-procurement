@@ -1,0 +1,2 @@
+<span class="badge {% if rental.status == 'reserved' or rental.status == 'borrowed' %}processing{% elif rental.status == 'returned' %}completed{% endif %}">{{ rental.get_status_display }}</span>
+{% if rental.status == 'borrowed' and rental.due_at <= now %}<span class="badge returned">逾期未還</span>{% endif %}

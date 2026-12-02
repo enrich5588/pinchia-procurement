@@ -38,6 +38,8 @@ def can_manage(user, module):
 
 
 def view_permission(module, name):
+    if module == "assets.rental_views":
+        return "assets.access"
     if module == "procurement.views":
         return "equipment.access" if name.startswith("equipment") else "supplies.access"
     if module == "assets.views":

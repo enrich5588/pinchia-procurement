@@ -1,0 +1,5 @@
+<fieldset class="field rental-hour-field{% if field.errors %} error{% endif %}"{% if field.errors %} aria-describedby="{{ field.auto_id }}_error"{% endif %}>
+  {{ field.legend_tag }}
+  <div class="rental-hour-inputs">{{ field }}</div>
+  {{ field.errors }}
+</fieldset>
