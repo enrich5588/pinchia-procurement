@@ -10,19 +10,20 @@
 {% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><p class="eyebrow">資產管理／設備租借</p><h1>{{ title }}</h1></div>
-  <div class="actions"><a class="btn secondary" href="{% url back_url %}">返回清單</a></div>
+  <div><p class="eyebrow">資產管理／設備租借</p><h1>{{ title }}</h1>{% if subtitle %}<p class="subtitle">{{ subtitle }}</p>{% endif %}</div>
+  <div class="actions"><a class="btn secondary" href="{{ back_url }}">返回</a></div>
 </div>
 <form method="post" class="panel rental-form"{% if form.is_multipart %} enctype="multipart/form-data" data-asset-form{% endif %}>
   {% csrf_token %}
   <div class="panel-body">
     {{ form.non_field_errors }}
+    {% for field in form.hidden_fields %}{{ field }}{{ field.errors }}{% endfor %}
     <div class="form-grid">
-      {% for field in form %}
+      {% for field in form.visible_fields %}
         {% if field.name == 'equipment' %}
           <fieldset class="rental-equipment-choices span-all"{% if field.errors %} aria-describedby="{{ field.auto_id }}_error"{% endif %}>
             <legend>{{ field.label }} <span class="required">*</span></legend>
-            {% if has_equipment %}<p class="subtitle">可選多件設備，共用同一借用時段。時段無衝突時，送出即成立預約。</p>{{ field }}
+            {% if has_equipment %}<p class="subtitle">可選多件設備，共用同一借用時段。{% if application %}時段無衝突時，送出即成立預約。{% endif %}</p>{{ field }}
             {% else %}<p>目前沒有開放租借的設備。</p>{% endif %}
             {{ field.errors }}
           </fieldset>
@@ -52,7 +53,7 @@
     </div>
   </div>
   <div class="form-actions">
-    <a class="btn secondary" href="{% url back_url %}">返回</a>
+    <a class="btn secondary" href="{{ back_url }}">返回</a>
     <button class="btn" type="submit"{% if application and not has_equipment %} disabled{% endif %}>{{ submit }}</button>
   </div>
 </form>

@@ -107,10 +107,11 @@ class RentalEquipment(AuditedModel):
     name = models.CharField("設備名稱", max_length=100)
     specification = models.CharField("型號／識別", max_length=150, blank=True)
     accessories = models.CharField("隨附配件", max_length=250, blank=True)
+    notes = models.TextField("備註", blank=True)
     active = models.BooleanField("開放租借", default=True)
 
     class Meta:
-        ordering = ["name", "code"]
+        ordering = ["code"]
         verbose_name = "可租借設備"
         verbose_name_plural = "可租借設備"
 

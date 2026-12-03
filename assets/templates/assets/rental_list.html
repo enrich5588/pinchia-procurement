@@ -1,30 +1,35 @@
 {% extends "assets/rental_base.html" %}
+{% load static %}
+{% block extra_head %}{{ block.super }}<script src="{% static 'assets/rental-schedule.js' %}" defer></script>{% endblock %}
 {% block content %}
-<div class="page-head">
-  <div><p class="eyebrow">資產管理</p><h1>設備租借</h1>{% if show_records %}<p class="subtitle">{% if manager %}查看全公司租借單，辦理領用與歸還。{% else %}查看我的設備預約與歸還紀錄。{% endif %}</p>{% endif %}</div>
+<div class="page-head rental-list-head">
+  <div class="rental-list-intro">
+    <p class="eyebrow">資產管理</p><h1>設備租借</h1>
+    {% if show_records %}
+      <p class="subtitle">{% if manager %}查看全公司租借單，辦理領用與歸還。{% else %}查看我的設備預約與歸還紀錄。{% endif %}</p>
+    {% endif %}
+  </div>
   {% if show_records %}
-  <div class="actions">
+  <div class="actions rental-list-actions">
     <a class="btn secondary" href="{% url 'rental_catalog' %}">設備一覽</a>
-    <a class="btn" href="{% url 'rental_create' %}">{% include "includes/icon.html" with name="plus" %}申請租借</a>
+    <a class="btn rental-apply-button" href="{% url 'rental_create' %}">{% include "includes/icon.html" with name="plus" %}申請租借</a>
   </div>
   {% endif %}
 </div>
 {% if show_records %}
 <div class="stats rental-stats" aria-label="租借單統計">
-  <a class="stat" href="{% querystring status='reserved' q=None page=None %}#rental-records"><span class="label">已預約</span><strong>{{ summary.reserved }}</strong></a>
-  <a class="stat" href="{% querystring status='borrowed' q=None page=None %}#rental-records"><span class="label">借用中</span><strong>{{ summary.borrowed }}</strong></a>
-  <a class="stat accent" href="{% querystring status='overdue' q=None page=None %}#rental-records"><span class="label">逾期未還</span><strong>{{ summary.overdue }}</strong></a>
+  <a class="stat" href="{% querystring status='reserved' q=None page=None %}#rental-records" data-rental-records-link><span class="label">已預約</span><strong>{{ summary.reserved }}</strong></a>
+  <a class="stat" href="{% querystring status='borrowed' q=None page=None %}#rental-records" data-rental-records-link><span class="label">借用中</span><strong>{{ summary.borrowed }}</strong></a>
+  <a class="stat accent" href="{% querystring status='overdue' q=None page=None %}#rental-records" data-rental-records-link><span class="label">逾期未還</span><strong>{{ summary.overdue }}</strong></a>
 </div>
 {% endif %}
 {% include "assets/_rental_schedule.html" %}
 {% if show_records %}
 <section class="panel" id="rental-records">
   <div class="panel-head"><h2>租借紀錄</h2></div>
-  <form method="get" action="{% url 'rental_list' %}#rental-records" class="filterbar">
-    {% if schedule.form.is_bound and schedule.selected %}
-      <input type="hidden" name="equipment" value="{{ schedule.selected.pk }}">
-      <input type="hidden" name="date" value="{{ schedule.day|date:'Y-m-d' }}">
-    {% endif %}
+  <form method="get" action="{% url 'rental_list' %}#rental-records" class="filterbar" data-rental-records-form>
+    <input type="hidden" name="equipment" value="{{ schedule.selected.pk }}"{% if not schedule.form.is_bound or not schedule.selected %} disabled{% endif %}>
+    <input type="hidden" name="date" value="{{ schedule.day|date:'Y-m-d' }}"{% if not schedule.form.is_bound or not schedule.selected %} disabled{% endif %}>
     <div class="field search"><label for="rental-query">關鍵字</label><input id="rental-query" type="search" maxlength="100" name="q" value="{{ query }}" placeholder="租借單號、租借人或設備"></div>
     <div class="field"><label for="rental-status">狀態</label><select id="rental-status" name="status">
       <option value="">全部狀態</option>
@@ -43,7 +48,10 @@
         <td class="primary-cell" data-label="設備名稱與型號">{% for item in rental.items.all %}<div>{{ item.equipment_label }}</div>{% endfor %}</td>
         <td data-label="借用期間">{{ rental.start_at|date:"Y/m/d H:i" }} 至 {{ rental.due_at|date:"Y/m/d H:i" }}</td>
         <td data-label="狀態">{% include "assets/_rental_status.html" %}</td>
-        <td class="action-cell"><a class="text-link" href="{% url 'rental_detail' rental.pk %}" aria-label="查看 {{ rental.number }}">查看 {% include "includes/icon.html" with name="arrow" %}</a></td>
+        <td class="action-cell">
+          <a class="text-link" href="{% url 'rental_detail' rental.pk %}" aria-label="查看 {{ rental.number }}">查看 {% include "includes/icon.html" with name="arrow" %}</a>
+          {% if manager %}<a class="text-link" href="{% url 'rental_edit' rental.pk %}" aria-label="編輯 {{ rental.number }}">編輯</a>{% endif %}
+        </td>
       </tr>
     {% endfor %}
     </tbody>
@@ -53,9 +61,9 @@
     <span>共 {{ page_obj.paginator.count }} 筆</span>
     {% if page_obj.has_other_pages %}
     <nav aria-label="租借列表分頁" class="rental-pagination">
-      {% if page_obj.has_previous %}<a class="text-link" href="{% querystring page=page_obj.previous_page_number %}#rental-records">上一頁</a>{% endif %}
+      {% if page_obj.has_previous %}<a class="text-link" href="{% querystring page=page_obj.previous_page_number %}#rental-records" data-rental-records-link>上一頁</a>{% endif %}
       <span>第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 頁</span>
-      {% if page_obj.has_next %}<a class="text-link" href="{% querystring page=page_obj.next_page_number %}#rental-records">下一頁</a>{% endif %}
+      {% if page_obj.has_next %}<a class="text-link" href="{% querystring page=page_obj.next_page_number %}#rental-records" data-rental-records-link>下一頁</a>{% endif %}
     </nav>
     {% endif %}
   </div>

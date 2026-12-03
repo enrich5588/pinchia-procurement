@@ -35,6 +35,7 @@ urlpatterns = [
     path("rentals/equipment/images/<int:pk>/", rental_views.rental_equipment_image, name="rental_equipment_image"),
     path("rentals/equipment/<int:pk>/edit/", rental_views.rental_equipment_edit, name="rental_equipment_edit"),
     path("rentals/<int:pk>/", rental_views.rental_detail, name="rental_detail"),
+    path("rentals/<int:pk>/edit/", rental_views.rental_edit, name="rental_edit"),
     path("rentals/<int:pk>/<slug:action>/", rental_views.rental_action, name="rental_action"),
     path("<int:pk>/", views.asset_detail, name="asset_detail"),
     path("<int:pk>/revise/", views.asset_revise, name="asset_revise"),

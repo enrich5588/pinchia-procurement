@@ -5,7 +5,10 @@
     <p class="eyebrow">資產管理／設備租借</p><h1>{{ rental.number }}</h1>
     <div class="rental-detail-meta">{% include "assets/_rental_status.html" %}<span>申請於 {{ rental.created_at|date:"Y/m/d H:i" }}</span></div>
   </div>
-  <div class="actions"><a class="btn secondary" href="{% url 'rental_list' %}">返回租借紀錄</a></div>
+  <div class="actions">
+    <a class="btn secondary" href="{% url 'rental_list' %}">返回租借紀錄</a>
+    {% if can_edit %}<a class="btn" href="{% url 'rental_edit' rental.pk %}">編輯租借紀錄</a>{% endif %}
+  </div>
 </div>
 <div class="rental-detail-grid">
   <section class="panel">

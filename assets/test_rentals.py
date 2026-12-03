@@ -32,7 +32,8 @@ class EquipmentRentalTests(OpenPanelsTestCase):
         self.screen = RentalEquipment.objects.create(code="SC-01", name="布幕")
 
     def period_data(self, start=None, due=None):
-        start, due = start or self.start, due or self.due
+        start = timezone.localtime(start or self.start)
+        due = timezone.localtime(due or self.due)
         return {
             "start_at_0": start.date(), "start_at_1": start.strftime("%H:%M"),
             "due_at_0": due.date(), "due_at_1": due.strftime("%H:%M"),
@@ -52,6 +53,101 @@ class EquipmentRentalTests(OpenPanelsTestCase):
 
     def action(self, rental, action, data=None, client=None):
         return (client or self.manager_client).post(reverse("rental_action", args=[rental.pk, action]), data or {})
+
+    def test_manager_can_edit_a_reservation_and_conflicts_leave_it_unchanged(self):
+        rental = self.apply()
+        later = self.apply(start=self.due, due=self.due + timedelta(hours=1))
+        edit_url = reverse("rental_edit", args=[rental.pk])
+        detail_url = reverse("rental_detail", args=[rental.pk])
+        self.assertEqual(self.staff_client.get(edit_url).status_code, 403)
+        self.assertEqual(self.staff_client.post(edit_url, {}).status_code, 403)
+        self.assertNotContains(self.staff_client.get(detail_url), edit_url)
+        self.assertContains(self.manager_client.get(detail_url), edit_url)
+        self.assertContains(self.manager_client.get(reverse("rental_list")), edit_url)
+        form = self.manager_client.get(edit_url).context["form"]
+        revision = form["revision"].value()
+        self.assertIn(self.projector.pk, form["equipment"].value())
+
+        conflict = self.manager_client.post(edit_url, self.application_data(
+            self.start, later.due_at, equipment=[self.projector.pk, self.screen.pk],
+            borrower_name="不可覆蓋", revision=revision,
+        ))
+        self.assertContains(conflict, "所選時段與以下設備的租借紀錄衝突")
+        self.assertContains(conflict, self.projector.code)
+        rental.refresh_from_db()
+        self.assertEqual(rental.borrower_name, "測試租借人")
+        self.assertEqual(rental.due_at, self.due)
+        self.assertEqual(list(rental.items.values_list("equipment_id", flat=True)), [self.projector.pk])
+
+        saved = self.manager_client.post(edit_url, self.application_data(
+            equipment=[self.projector.pk, self.screen.pk], borrower_name="更新租借人", revision=revision,
+        ))
+        self.assertRedirects(saved, detail_url)
+        rental.refresh_from_db()
+        self.assertEqual(rental.borrower_name, "更新租借人")
+        self.assertEqual(set(rental.items.values_list("equipment_id", flat=True)), {self.projector.pk, self.screen.pk})
+
+        revision = self.manager_client.get(edit_url).context["form"]["revision"].value()
+        moved = self.manager_client.post(edit_url, self.application_data(
+            later.due_at, later.due_at + timedelta(hours=1), borrower_name="更新租借人", revision=revision,
+        ))
+        self.assertRedirects(moved, detail_url)
+        rental.refresh_from_db()
+        self.assertEqual(rental.start_at, later.due_at)
+        self.assertEqual(list(rental.items.values_list("equipment_id", flat=True)), [self.projector.pk])
+        self.apply()
+
+        stale = self.manager_client.post(edit_url, self.application_data(revision=revision))
+        self.assertContains(stale, "這張租借單已變更")
+        rental.refresh_from_db()
+        self.assertEqual(rental.borrower_name, "更新租借人")
+
+    def test_borrowed_reservation_due_time_can_change_without_replacing_equipment(self):
+        rental = self.apply(due=self.due + timedelta(hours=1))
+        later = self.apply(start=rental.due_at, due=rental.due_at + timedelta(hours=1))
+        self.action(rental, "checkout")
+        edit_url = reverse("rental_edit", args=[rental.pk])
+        form = self.manager_client.get(edit_url).context["form"]
+        self.assertNotIn("equipment", form.fields)
+        self.assertNotIn("start_at", form.fields)
+        revision = form["revision"].value()
+        blocked = self.manager_client.post(edit_url, self.application_data(due=later.due_at, revision=revision))
+        self.assertContains(blocked, "所選時段與以下設備的租借紀錄衝突")
+        saved = self.manager_client.post(edit_url, self.application_data(
+            start=self.due, due=self.due, equipment=[self.screen.pk], revision=revision,
+        ))
+        self.assertRedirects(saved, reverse("rental_detail", args=[rental.pk]))
+        rental.refresh_from_db()
+        self.assertEqual(rental.due_at, self.due)
+        self.assertEqual(rental.start_at, self.start)
+        self.assertEqual(rental.checkout_at, self.now)
+        self.assertEqual(list(rental.items.values_list("equipment_id", flat=True)), [self.projector.pk])
+
+    def test_manager_can_correct_legacy_and_cancelled_rental_details(self):
+        midnight = self.start.replace(hour=0)
+        rental = EquipmentRental.objects.create(
+            applicant=self.applicant, borrower_name="原租借人", contact_phone="123", purpose="會議",
+            start_at=midnight, due_at=midnight + timedelta(days=1),
+        )
+        rental.items.create(equipment=self.projector, equipment_label=str(self.projector))
+        edit_url = reverse("rental_edit", args=[rental.pk])
+        form = self.manager_client.get(edit_url).context["form"]
+        response = self.manager_client.post(edit_url, self.application_data(
+            midnight, midnight + timedelta(days=1), borrower_name="修正租借人", revision=form["revision"].value(),
+        ))
+        self.assertRedirects(response, reverse("rental_detail", args=[rental.pk]))
+        self.action(rental, "cancel", {"cancellation_reason": "行程取消"})
+        form = self.manager_client.get(edit_url).context["form"]
+        self.assertNotIn("start_at", form.fields)
+        self.assertNotIn("due_at", form.fields)
+        response = self.manager_client.post(edit_url, self.application_data(
+            purpose="修正用途", revision=form["revision"].value(),
+        ))
+        self.assertRedirects(response, reverse("rental_detail", args=[rental.pk]))
+        rental.refresh_from_db()
+        self.assertEqual(rental.purpose, "修正用途")
+        self.assertEqual(rental.start_at, midnight)
+        self.assertEqual(rental.status, EquipmentRental.Status.CANCELLED)
 
     def test_multi_equipment_lifecycle_and_snapshot(self):
         rental_list = self.staff_client.get(reverse("rental_list"))
@@ -237,6 +333,26 @@ class EquipmentRentalTests(OpenPanelsTestCase):
         self.assertEqual({entry["status"] for entry in rows["09:00"][1]["rentals"]}, {"overdue", "reserved"})
         self.assertFalse(rows["10:00"][1]["rentals"])
 
+    def test_schedule_fragment_updates_selected_equipment_and_week(self):
+        following_week = self.start + timedelta(days=7)
+        self.apply(
+            start=following_week, due=following_week + timedelta(hours=1),
+            equipment=[self.screen.pk], borrower_name="下週布幕租借人",
+        )
+        url = reverse("rental_list")
+        headers = {"X-Requested-With": "XMLHttpRequest"}
+        response = self.staff_client.get(url, {
+            "equipment": self.screen.pk, "date": following_week.date(), "status": "reserved", "q": "布幕",
+        }, headers=headers)
+        self.assertTemplateUsed(response, "assets/_rental_schedule_results.html")
+        self.assertContains(response, "下週布幕租借人")
+        self.assertContains(response, 'data-slot="2026-12-08 09:00"')
+        self.assertContains(response, "status=reserved")
+        self.assertNotContains(response, 'id="rental-records"')
+        self.assertNotContains(response, "0912-000-000")
+        invalid = self.staff_client.get(url, {"equipment": self.screen.pk, "date": "invalid"}, headers=headers)
+        self.assertContains(invalid, 'role="alert"', status_code=422)
+
     def test_access_and_equipment_management(self):
         rental = self.apply()
         detail = reverse("rental_detail", args=[rental.pk])
@@ -257,3 +373,28 @@ class EquipmentRentalTests(OpenPanelsTestCase):
         FeaturePanel.objects.filter(code="assets").update(status=FeaturePanel.Status.DEVELOPING)
         self.assertEqual(self.staff_client.get(reverse("rental_catalog")).status_code, 403)
         self.assertNotContains(self.staff_client.get(reverse("home")), reverse("rental_list"))
+
+    def test_equipment_notes_and_code_order_in_catalog_and_selectors(self):
+        create = self.manager_client.post(reverse("rental_equipment_create"), {
+            "code": "AA-01", "name": "Z 相機", "active": "on", "notes": "取用前先確認電量。",
+        })
+        self.assertRedirects(create, reverse("rental_catalog"))
+        unit = RentalEquipment.objects.get(code="AA-01")
+        self.assertEqual(unit.notes, "取用前先確認電量。")
+        edit_url = reverse("rental_equipment_edit", args=[unit.pk])
+        self.assertContains(self.manager_client.get(edit_url), "取用前先確認電量。")
+        self.assertRedirects(self.manager_client.post(edit_url, {
+            "code": unit.code, "name": unit.name, "active": "on", "notes": "歸還時請附上充電器。",
+        }), reverse("rental_catalog"))
+
+        expected = ["AA-01", "PR-01", "SC-01"]
+        catalog = self.staff_client.get(reverse("rental_catalog"))
+        self.assertContains(catalog, "歸還時請附上充電器。")
+        self.assertContains(catalog, "rental-catalog-apply")
+        self.assertEqual([item.code for item in catalog.context["equipment"]], expected)
+        form = self.staff_client.get(reverse("rental_create")).context["form"]
+        self.assertEqual([item.code for item in form.fields["equipment"].queryset], expected)
+        rentals = self.staff_client.get(reverse("rental_list"))
+        self.assertContains(rentals, "rental-apply-button")
+        schedule_form = rentals.context["schedule"]["form"]
+        self.assertEqual([item.code for item in schedule_form.fields["equipment"].queryset], expected)

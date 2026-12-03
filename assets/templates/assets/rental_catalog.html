@@ -17,7 +17,7 @@
   </form>
   {% if equipment %}
   <div class="table-wrap"><table class="responsive-table">
-    <thead><tr><th scope="col">設備編號</th><th scope="col">設備名稱與型號</th><th scope="col">圖片</th><th scope="col">隨附配件</th><th scope="col">期間狀態</th><th scope="col">操作</th></tr></thead>
+    <thead><tr><th scope="col">設備編號</th><th scope="col">設備名稱與型號</th><th scope="col">圖片</th><th scope="col">隨附配件</th><th scope="col">備註</th><th scope="col">期間狀態</th><th scope="col">操作</th></tr></thead>
     <tbody>
     {% for item in equipment %}
       <tr>
@@ -29,6 +29,7 @@
           {% empty %}—{% endfor %}
         </div></td>
         <td data-label="隨附配件">{{ item.accessories|default:"—" }}</td>
+        <td data-label="備註" class="rental-equipment-notes">{{ item.notes|default:"—"|linebreaksbr }}</td>
         <td data-label="期間狀態">
           {% if not item.active %}<span class="badge">停止開放</span>
           {% elif period.errors %}—
@@ -36,7 +37,7 @@
           {% else %}<span class="badge completed">可申請</span>{% endif %}
         </td>
         <td class="action-cell">
-          {% if item.active and not item.unavailable and period_query %}<a class="text-link" href="{% url 'rental_create' %}?equipment={{ item.pk }}&amp;{{ period_query }}">申請租借</a>{% endif %}
+          {% if item.active and not item.unavailable and period_query %}<a class="btn rental-catalog-apply" href="{% url 'rental_create' %}?equipment={{ item.pk }}&amp;{{ period_query }}">申請租借</a>{% endif %}
           <a class="text-link" href="{% url 'rental_list' %}?equipment={{ item.pk }}&amp;date={{ start|date:'Y-m-d' }}#rental-schedule">時間總表</a>
           {% if manager %}<a class="text-link" href="{% url 'rental_equipment_edit' item.pk %}">編輯</a>{% endif %}
         </td>

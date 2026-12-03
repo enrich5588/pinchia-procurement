@@ -43,13 +43,21 @@
 .rental-detail-meta, .rental-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .rental-detail-meta { margin-top: 9px; color: var(--muted); font-size: 12px; }
 .rental-form button:disabled { cursor: not-allowed; opacity: .6; }
+.rental-list-intro { flex: 1; min-width: 0; }
+.rental-list-actions { max-width: 100%; justify-content: flex-end; }
+.rental-list-actions .rental-apply-button { min-height: 70px; padding: 14px 32px; font-size: 22px; font-weight: 700; }
+.rental-apply-button .icon { width: 26px; height: 26px; }
+.rental-catalog-apply { min-height: 44px; white-space: nowrap; }
+.rental-equipment-notes { max-width: 220px; overflow-wrap: anywhere; }
 .rental-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .rental-hour-field { border: 0; margin: 0; padding: 0; }
 .rental-hour-field legend { font-size: 12px; font-weight: 500; padding: 0; margin-bottom: 7px; }
 .rental-hour-inputs { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px; }
 .rental-period-filter .rental-hour-field { flex: 1; }
 #rental-schedule { display: flex; flex-direction: column; max-height: 800px; }
-#rental-schedule > :not(.rental-week-scroll) { flex-shrink: 0; }
+#rental-schedule > :not(.rental-schedule-results), .rental-schedule-results > :not(.rental-week-scroll) { flex-shrink: 0; }
+.rental-schedule-results { display: flex; flex-direction: column; min-height: 0; }
+.rental-schedule-results[aria-busy="true"] { opacity: 0.65; }
 .rental-schedule-notice { padding: 14px 22px 0; }
 .rental-week-scroll { min-height: 0; overflow: auto; border-top: 1px solid var(--line); }
 .rental-week-grid { min-width: 700px; table-layout: fixed; border-collapse: separate; border-spacing: 0; background: #fff; }
@@ -71,6 +79,8 @@
 .rental-week-booking span { font-size: 10px; }
 #rental-schedule, #rental-records { scroll-margin-top: 84px; }
 @media (max-width: 760px) {
+  .rental-list-intro { flex-basis: 100%; }
+  .rental-list-actions .rental-apply-button { padding-inline: 16px; }
   .rental-detail-grid { grid-template-columns: 1fr; gap: 0; }
   .rental-period-filter .rental-hour-field { grid-column: 1 / -1; }
   .rental-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }

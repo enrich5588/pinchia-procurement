@@ -2,12 +2,14 @@ from datetime import date, timedelta
 
 from django import forms
 from django.core.validators import MaxValueValidator, MinValueValidator
+from django.db.models import Q
 from django.utils import timezone
 
 from project_options.assets import RENTAL_CLOSE_HOUR, RENTAL_OPEN_HOUR
 
 from .forms import MAX_IMAGE_BYTES, MAX_IMAGE_UPLOADS, MultipleImageField, MultipleImageInput
 from .models import EquipmentRental, RentalEquipment, RentalEquipmentImage
+from .rental_services import rental_revision
 
 
 class RentalHourWidget(forms.SplitDateTimeWidget):
@@ -18,18 +20,28 @@ class RentalHourWidget(forms.SplitDateTimeWidget):
 
     def decompress(self, value):
         date, time = super().decompress(value)
-        return [date, time.strftime("%H:%M") if time is not None else None]
+        if time is None:
+            return [date, None]
+        return [date, time.isoformat(timespec="auto" if time.second or time.microsecond else "minutes")]
 
 
 class RentalHourField(forms.SplitDateTimeField):
     def __init__(self, first_hour, last_hour, **kwargs):
         self.first_hour = first_hour
         self.last_hour = last_hour
+        self.existing = None
         super().__init__(widget=RentalHourWidget(range(first_hour, last_hour + 1)), **kwargs)
+
+    def allow_existing(self, value):
+        self.existing = value
+        _, hour = self.widget.decompress(value)
+        select = self.widget.widgets[1]
+        if hour not in dict(select.choices):
+            select.choices = [*select.choices, (hour, f"{hour}（原時段）")]
 
     def validate(self, value):
         super().validate(value)
-        if value is None:
+        if value is None or value == self.existing:
             return
         if value.minute or value.second or value.microsecond:
             raise forms.ValidationError("請選擇整點，例如 09:00。")
@@ -75,6 +87,36 @@ class RentalApplicationForm(RentalPeriodForm):
             "contact_phone": forms.TextInput(attrs={"type": "tel", "autocomplete": "tel"}),
             "purpose": forms.Textarea(attrs={"rows": 3}),
         }
+
+
+class RentalEditForm(RentalApplicationForm):
+    revision = forms.CharField(widget=forms.HiddenInput, max_length=64)
+
+    def __init__(self, *args, instance, **kwargs):
+        super().__init__(*args, instance=instance, **kwargs)
+        existing_ids = {item.equipment_id for item in instance.items.all()}
+        self.initial["revision"] = rental_revision(instance, existing_ids)
+        if instance.status == EquipmentRental.Status.RESERVED:
+            self.fields["equipment"].queryset = RentalEquipment.objects.filter(Q(active=True) | Q(pk__in=existing_ids))
+            self.initial["equipment"] = existing_ids
+            self.fields["start_at"].allow_existing(instance.start_at)
+        else:
+            self.fields.pop("start_at")
+            self.fields.pop("equipment")
+        if instance.status in {EquipmentRental.Status.RESERVED, EquipmentRental.Status.BORROWED}:
+            self.fields["due_at"].allow_existing(instance.due_at)
+        else:
+            self.fields.pop("due_at")
+
+    def clean(self):
+        data = super().clean()
+        due = data.get("due_at")
+        if self.instance.status == EquipmentRental.Status.BORROWED and due:
+            earliest = self.instance.checkout_at or self.instance.start_at
+            if due <= earliest:
+                self.add_error("due_at", "預計歸還時間須晚於實際領用時間。")
+        return data
+
 
 class RentalReturnForm(forms.Form):
     returned_at = forms.DateTimeField(label="實際歸還時間", widget=forms.DateTimeInput(
@@ -139,5 +181,8 @@ class RentalEquipmentForm(forms.ModelForm):
 
     class Meta:
         model = RentalEquipment
-        fields = ["code", "name", "specification", "accessories", "active", "images", "camera_images", "remove_images"]
+        fields = [
+            "code", "name", "specification", "accessories", "active", "notes", "images", "camera_images", "remove_images",
+        ]
+        widgets = {"notes": forms.Textarea(attrs={"rows": 3})}
         help_texts = {"active": "關閉後停止接受新申請，已成立的預約仍可領用。"}

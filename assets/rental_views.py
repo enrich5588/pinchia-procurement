@@ -11,6 +11,7 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from organization.gate import feature_required
@@ -20,11 +21,12 @@ from organization.shell import WEEKDAYS
 from .models import EquipmentRental, RentalEquipment, RentalEquipmentImage
 from .permissions import can_manage_assets, can_view_rental_schedule
 from .rental_forms import (
-    RentalApplicationForm, RentalCancellationForm, RentalEquipmentForm, RentalPeriodForm, RentalReturnForm,
+    RentalApplicationForm, RentalCancellationForm, RentalEditForm, RentalEquipmentForm, RentalPeriodForm, RentalReturnForm,
     RentalScheduleForm, default_period,
 )
 from .rental_services import (
     Status, TRANSITIONS, change_rental, conflicting_equipment, create_rental, rental_week_rows, save_rental_equipment,
+    update_rental,
 )
 from .storage import private_image_response
 
@@ -35,12 +37,19 @@ def rental_scope(user, manager):
 
 
 @login_required
+@never_cache
 @require_safe
 def rental_list(request):
     if not can_view_rental_schedule(request.user):
         raise PermissionDenied
     now = timezone.now()
     context = {"schedule": rental_schedule_context(request.GET, now), "now": now}
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        invalid = bool(context["schedule"]["form"].errors)
+        return render(
+            request, "assets/_rental_schedule_results.html", {**context, "show_schedule_errors": invalid},
+            status=422 if invalid else 200,
+        )
     if has_permission(request.user, "assets.access"):
         context.update(rental_records_context(request, now))
     return render(request, "assets/rental_list.html", context)
@@ -99,7 +108,7 @@ def rental_create(request):
             messages.success(request, "設備租借已預約成功。")
             return redirect("rental_detail", pk=rental.pk)
     return render(request, "assets/rental_form.html", {
-        "form": form, "title": "申請設備租借", "submit": "確認預約", "back_url": "rental_list",
+        "form": form, "title": "申請設備租借", "submit": "確認預約", "back_url": reverse("rental_list"),
         "application": True, "has_equipment": form.fields["equipment"].queryset.exists(),
     })
 
@@ -109,7 +118,7 @@ def render_rental(request, rental, manager, *, return_form=None, cancellation_fo
                if rental.status in allowed and (manager or action == "cancel")}
     now = timezone.now()
     return render(request, "assets/rental_detail.html", {
-        "rental": rental, "actions": actions, "now": now,
+        "rental": rental, "actions": actions, "now": now, "can_edit": manager,
         "within_booking": rental.start_at <= now < rental.due_at,
         "return_form": return_form if return_form is not None else RentalReturnForm(initial={
             "returned_at": now, "returned_by_name": rental.borrower_name,
@@ -125,6 +134,34 @@ def rental_detail(request, pk):
     manager = can_manage_assets(request.user)
     rental = get_object_or_404(rental_scope(request.user, manager).prefetch_related("items"), pk=pk)
     return render_rental(request, rental, manager)
+
+
+@transaction.non_atomic_requests
+@login_required
+@feature_required
+@require_http_methods(["GET", "POST"])
+def rental_edit(request, pk):
+    if not can_manage_assets(request.user):
+        raise PermissionDenied
+    rental = get_object_or_404(EquipmentRental.objects.prefetch_related("items"), pk=pk)
+    form = RentalEditForm(request.POST if request.method == "POST" else None, instance=rental)
+    if form.is_valid():
+        try:
+            update_rental(form)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, "已更新設備租借紀錄。")
+            return redirect("rental_detail", pk=pk)
+    subtitle = {
+        Status.RESERVED: "可修改借用資料、時段與設備。儲存時會重新檢查設備時段。",
+        Status.BORROWED: "設備已領用，可修改借用資料與預計歸還時間。",
+    }.get(rental.status, "可修正租借人、聯絡電話與借用用途。")
+    return render(request, "assets/rental_form.html", {
+        "form": form, "title": f"編輯租借紀錄 {rental.number}", "subtitle": subtitle,
+        "submit": "儲存變更", "back_url": reverse("rental_detail", args=[pk]),
+        "has_equipment": "equipment" in form.fields and form.fields["equipment"].queryset.exists(),
+    })
 
 
 @transaction.non_atomic_requests
@@ -270,5 +307,5 @@ def rental_equipment_edit(request, pk=None):
             return redirect("rental_catalog")
     return render(request, "assets/rental_form.html", {
         "form": form, "title": "編輯可租借設備" if equipment else "新增可租借設備",
-        "submit": "儲存設備", "back_url": "rental_catalog",
+        "submit": "儲存設備", "back_url": reverse("rental_catalog"),
     })
