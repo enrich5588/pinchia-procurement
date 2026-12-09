@@ -187,8 +187,15 @@ class AssetCreateTests(OpenPanelsTestCase):
         form = AssetForm()
         choices = dict(form.fields["category"].choices)
         self.assertEqual(choices["電腦設備-筆電"], "A03 電腦設備-筆電")
-        self.assertEqual(len(choices), 91)
-        self.assertNotIn("A11", choices.values())
+        self.assertEqual(len(choices), 95)
+        for code, name in [
+            ("A11", "電腦設備-讀卡機"),
+            ("A12", "電腦設備-外接式光碟機"),
+            ("A13", "電腦設備-UPS不斷電系統"),
+            ("C18", "數位電子-MP3音箱"),
+        ]:
+            self.assertEqual(choices[name], f"{code} {name}")
+        self.assertFalse(any(label.startswith("A14 ") for label in choices.values()))
         self.assertEqual(form.fields["department"].queryset.first().name, "公用")
         self.assertTrue(form.fields["total"].disabled)
 

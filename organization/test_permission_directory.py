@@ -43,13 +43,14 @@ class PermissionDirectoryTests(TestCase):
         return {item["id"] for item in response.context["target_list"]}
 
     def test_department_counts_do_not_multiply_with_permission_rules(self):
-        response = self.client.get(self.url)
-        entry = next(item for item in response.context["target_list"] if item["id"] == self.design.pk)
-        self.assertEqual(entry["members"], 2)
-        self.assertEqual(entry["rules"], 2)
-        empty = next(item for item in response.context["target_list"] if item["id"] == self.empty.pk)
-        self.assertEqual(empty["members"], 0)
-        self.assertContains(response, "查看人員")
+        for department, members, rules in [(self.design, 2, 2), (self.empty, 0, 0)]:
+            with self.subTest(department=department.name):
+                response = self.client.get(self.url, {"scope": "department", "q": department.name})
+                self.assertEqual(self.ids(response), {department.pk})
+                entry = response.context["target_list"][0]
+                self.assertEqual(entry["members"], members)
+                self.assertEqual(entry["rules"], rules)
+                self.assertContains(response, "查看人員")
 
     def test_department_and_status_filters_combine(self):
         self.assertEqual(self.ids(self.get(department=self.design.pk)), {self.staff.pk, self.inactive.pk})
