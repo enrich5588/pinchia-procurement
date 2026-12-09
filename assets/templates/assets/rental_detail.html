@@ -48,13 +48,9 @@
 {% if 'checkout' in actions %}
 <section class="panel decision-panel">
   <div class="panel-head"><h2>設備領用</h2></div>
-  {% if not within_booking %}
-    <div class="panel-body"><p class="subtitle">請在預約期間內登記領用。未領用且已過期的預約可取消。</p></div>
-  {% else %}
   <form class="form-actions" method="post" action="{% url 'rental_action' rental.pk 'checkout' %}">
     {% csrf_token %}<button class="btn" type="submit">確認領用</button>
   </form>
-  {% endif %}
 </section>
 {% endif %}
 {% if 'return' in actions %}

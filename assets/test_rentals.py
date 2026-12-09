@@ -211,12 +211,32 @@ class EquipmentRentalTests(OpenPanelsTestCase):
         self.assertContains(self.staff_client.post(reverse("rental_create"), self.application_data(start_at_1="09:30")), "請選擇整點")
         self.assertContains(self.staff_client.post(reverse("rental_create"), self.application_data(due=self.start)), "至少相隔一小時")
         with patch("django.utils.timezone.now", return_value=self.due):
-            self.action(first, "checkout")
             self.action(second, "checkout")
+            self.action(first, "checkout")
         first.refresh_from_db()
         second.refresh_from_db()
         self.assertEqual(first.status, EquipmentRental.Status.RESERVED)
         self.assertEqual(second.status, EquipmentRental.Status.BORROWED)
+
+    def test_manager_can_check_out_before_and_after_the_reserved_window(self):
+        future = self.apply(start=self.due, due=self.due + timedelta(hours=1))
+        expired = self.apply(equipment=[self.screen.pk], start=self.start - timedelta(hours=1), due=self.start)
+        reserved_url = reverse("rental_detail", args=[future.pk])
+        self.assertContains(self.manager_client.get(reserved_url), "確認領用")
+        self.assertNotContains(self.staff_client.get(reserved_url), "確認領用")
+        self.action(future, "checkout")
+        self.action(expired, "checkout")
+        for rental in (future, expired):
+            rental.refresh_from_db()
+            self.assertEqual(rental.status, EquipmentRental.Status.BORROWED)
+            self.assertEqual(rental.checkout_at, self.now)
+
+        catalog = self.staff_client.get(reverse("rental_catalog"))
+        self.assertTrue(all(item.unavailable for item in catalog.context["equipment"]))
+        for equipment, status in ((self.projector, "borrowed"), (self.screen, "overdue")):
+            response = self.staff_client.get(reverse("rental_list"), {"equipment": equipment.pk, "date": self.now.date()})
+            grid = {row["label"]: row["cells"] for row in response.context["schedule"]["rows"]}
+            self.assertEqual(grid["09:00"][1]["rentals"][0]["status"], status)
 
     def test_earlier_slots_can_be_queried_and_submitted(self):
         earlier_start = self.start - timedelta(days=1, hours=1)

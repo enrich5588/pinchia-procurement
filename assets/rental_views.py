@@ -119,7 +119,6 @@ def render_rental(request, rental, manager, *, return_form=None, cancellation_fo
     now = timezone.now()
     return render(request, "assets/rental_detail.html", {
         "rental": rental, "actions": actions, "now": now, "can_edit": manager,
-        "within_booking": rental.start_at <= now < rental.due_at,
         "return_form": return_form if return_form is not None else RentalReturnForm(initial={
             "returned_at": now, "returned_by_name": rental.borrower_name,
         }),
@@ -250,6 +249,7 @@ def rental_schedule_context(params, now):
     overdue = Q(status=Status.BORROWED, due_at__lte=now)
     in_week = (
         Q(status__in=[Status.RESERVED, Status.BORROWED], start_at__lt=week_end, due_at__gt=week_start)
+        | Q(status=Status.BORROWED, checkout_at__lt=week_end, due_at__gt=week_start)
         | Q(status=Status.RETURNED, returned_at__gte=week_start, checkout_at__lt=week_end)
     )
     if week_start <= now:

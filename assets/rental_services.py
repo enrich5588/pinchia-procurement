@@ -56,11 +56,18 @@ def rental_week_rows(week_start, entries, now):
     current_hour_end = now.replace(minute=0, second=0, microsecond=0) + HOUR
     for entry in entries:
         start, end = entry.start_at, entry.due_at
+        status, label = entry.status, entry.get_status_display()
         if entry.status == Status.RETURNED:
             start, end = entry.checkout_at, entry.returned_at
-        intervals.append((start, end, entry.borrower_name, entry.status, entry.get_status_display()))
-        if entry.status == Status.BORROWED and end <= now:
-            intervals.append((end, current_hour_end, entry.borrower_name, "overdue", "逾期未還"))
+        elif entry.status == Status.BORROWED:
+            checkout = entry.checkout_at or start
+            if checkout >= end:
+                status, label = Status.RESERVED, Status.RESERVED.label
+            else:
+                start = min(start, checkout)
+            if end <= now:
+                intervals.append((max(end, checkout), current_hour_end, entry.borrower_name, "overdue", "逾期未還"))
+        intervals.append((start, end, entry.borrower_name, status, label))
 
     rows = []
     for hour in range(RENTAL_OPEN_HOUR, RENTAL_CLOSE_HOUR):
@@ -82,6 +89,7 @@ def rental_week_rows(week_start, entries, now):
 def conflicting_equipment(start, due, *, excluding=None):
     overlapping = (
         Q(rental__status__in=[Status.RESERVED, Status.BORROWED], rental__start_at__lt=due, rental__due_at__gt=start)
+        | Q(rental__status=Status.BORROWED, rental__checkout_at__lt=due, rental__due_at__gt=start)
         | Q(rental__status=Status.RETURNED, rental__checkout_at__lt=due, rental__returned_at__gt=start)
     )
     now = timezone.now()
@@ -196,8 +204,6 @@ def change_rental(pk, action, actor, manager, data):
     list(equipment.select_for_update())
     now = timezone.now()
     if action == "checkout":
-        if not rental.start_at <= now < rental.due_at:
-            raise ValidationError("請在預約期間內登記領用。")
         if EquipmentRentalItem.objects.filter(
             equipment__in=equipment, rental__status=Status.BORROWED,
         ).exists():

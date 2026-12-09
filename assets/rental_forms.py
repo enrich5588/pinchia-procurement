@@ -111,7 +111,7 @@ class RentalEditForm(RentalApplicationForm):
     def clean(self):
         data = super().clean()
         due = data.get("due_at")
-        if self.instance.status == EquipmentRental.Status.BORROWED and due:
+        if self.instance.status == EquipmentRental.Status.BORROWED and due and due != self.instance.due_at:
             earliest = self.instance.checkout_at or self.instance.start_at
             if due <= earliest:
                 self.add_error("due_at", "預計歸還時間須晚於實際領用時間。")
