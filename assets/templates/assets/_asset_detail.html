@@ -32,7 +32,10 @@
     </section>
   </div>
   <div class="form-actions">
-    {% if can_manage %}<a class="btn" href="{% url 'asset_edit' asset.pk %}" data-asset-form-url="{% url 'asset_edit' asset.pk %}">編輯財產</a>{% endif %}
+    {% if can_manage %}
+      <a class="btn" href="{% url 'asset_edit' asset.pk %}" data-asset-form-url="{% url 'asset_edit' asset.pk %}">編輯財產</a>
+      <a class="btn danger" href="{% url 'asset_delete' asset.pk %}">刪除財產</a>
+    {% endif %}
     {% if can_request_revision %}<a class="btn secondary" href="{% url 'asset_revise' asset.pk %}" data-asset-form-url="{% url 'asset_revise' asset.pk %}">申請修改</a>{% endif %}
     {% if is_modal %}<button type="button" class="btn secondary" data-modal-close>關閉</button>{% else %}<a class="btn secondary" href="{% url 'asset_list' %}">返回清冊</a>{% endif %}
   </div>

@@ -5,7 +5,7 @@ from django.test import Client
 from organization.testing import OpenPanelsTestCase
 from django.urls import reverse
 
-from organization.models import Department, UserProfile
+from organization.models import Department, OperationLog, UserProfile
 
 from .forms import AssetForm
 from .models import Asset
@@ -69,6 +69,32 @@ class AssetAccessTests(OpenPanelsTestCase):
                 self.assertContains(response, self.it_asset.name)
                 self.assertContains(response, self.business_asset.name)
                 self.assertContains(response, "全部部門")
+
+    def test_manager_can_confirm_and_delete_another_departments_asset(self):
+        client = self._client_for(self.manager)
+        detail_url = reverse("asset_detail", args=[self.it_asset.pk])
+        delete_url = reverse("asset_delete", args=[self.it_asset.pk])
+        for headers in ({}, {"HTTP_X_REQUESTED_WITH": "XMLHttpRequest"}):
+            self.assertContains(client.get(detail_url, **headers), delete_url)
+        self.assertContains(client.get(delete_url), self.it_asset.name)
+        self.assertTrue(Asset.objects.filter(pk=self.it_asset.pk).exists())
+
+        self.assertRedirects(client.post(delete_url), reverse("asset_list"))
+
+        self.assertFalse(Asset.objects.filter(pk=self.it_asset.pk).exists())
+        self.assertTrue(Asset.objects.filter(pk=self.business_asset.pk).exists())
+        self.assertTrue(OperationLog.objects.filter(
+            action="delete", model_label="assets.asset", object_id=str(self.it_asset.pk), actor=self.manager,
+        ).exists())
+
+    def test_regular_user_cannot_delete_own_departments_asset(self):
+        client = self._client_for(self.it_user)
+        detail_url = reverse("asset_detail", args=[self.it_asset.pk])
+        delete_url = reverse("asset_delete", args=[self.it_asset.pk])
+        self.assertNotContains(client.get(detail_url), delete_url)
+        self.assertEqual(client.get(delete_url).status_code, 403)
+        self.assertEqual(client.post(delete_url).status_code, 403)
+        self.assertTrue(Asset.objects.filter(pk=self.it_asset.pk).exists())
 
     def test_management_filters_auto_submit_without_apply_button(self):
         response = self._client_for(self.manager).get(reverse("asset_list"))

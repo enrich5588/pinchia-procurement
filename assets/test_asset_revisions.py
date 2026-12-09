@@ -77,6 +77,66 @@ class AssetRevisionTests(OpenPanelsTestCase):
         self.assertRedirects(response, reverse("registration_list"))
         return AssetRegistration.objects.exclude(pk=self.original.pk).get()
 
+    def test_delete_preserves_registration_history_and_photos(self):
+        revision = self.create_revision()
+        revision.status = AssetRegistration.Status.APPROVED
+        revision.save(update_fields=["status"])
+        self.client.force_login(self.manager)
+
+        response = self.client.post(reverse("asset_delete", args=[self.asset.pk]))
+
+        self.assertRedirects(response, reverse("asset_list"))
+        self.assertFalse(Asset.objects.filter(pk=self.asset.pk).exists())
+        self.original.refresh_from_db()
+        revision.refresh_from_db()
+        self.image.refresh_from_db()
+        self.assertIsNone(self.original.asset_id)
+        self.assertIsNone(revision.target_asset_id)
+        self.assertEqual(revision.status, AssetRegistration.Status.APPROVED)
+        self.assertIsNone(self.image.asset_id)
+        self.assertEqual(self.image.registration_id, self.original.pk)
+        self.assertTrue(self.image.image.storage.exists(self.image.image.name))
+
+    def test_delete_keeps_remaining_assets_and_shared_image_files(self):
+        remaining = Asset.objects.create(
+            asset_no="REV-002", name=self.asset.name, category=self.asset.category,
+            purchase_date=self.asset.purchase_date, created_by=self.manager,
+            source_registration=self.original,
+        )
+        photo = AssetImage(asset=self.asset)
+        upload = picture("shared.png")
+        photo.image.save(upload.name, upload)
+        AssetImage.objects.create(asset=remaining, image=photo.image.name)
+        self.client.force_login(self.manager)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertRedirects(
+                self.client.post(reverse("asset_delete", args=[self.asset.pk])), reverse("asset_list"),
+            )
+        self.original.refresh_from_db()
+        self.assertEqual(self.original.asset_id, remaining.pk)
+        self.assertFalse(AssetImage.objects.filter(pk=photo.pk).exists())
+        self.assertTrue(photo.image.storage.exists(photo.image.name))
+
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertRedirects(
+                self.client.post(reverse("asset_delete", args=[remaining.pk])), reverse("asset_list"),
+            )
+        self.assertFalse(photo.image.storage.exists(photo.image.name))
+
+    def test_delete_rejects_assets_with_unclosed_revisions(self):
+        revision = self.create_revision()
+        self.client.force_login(self.manager)
+        url = reverse("asset_delete", args=[self.asset.pk])
+        for status in (AssetRegistration.Status.PENDING, AssetRegistration.Status.RETURNED):
+            with self.subTest(status=status):
+                revision.status = status
+                revision.save(update_fields=["status"])
+                self.assertContains(self.client.post(url), "未結案的異動申請", status_code=409)
+                self.assertTrue(Asset.objects.filter(pk=self.asset.pk).exists())
+                revision.refresh_from_db()
+                self.assertEqual(revision.target_asset_id, self.asset.pk)
+
     def test_approved_registration_can_create_revision_without_changing_asset(self):
         url = reverse("registration_revise", args=[self.original.pk])
         response = self.client.get(url, HTTP_X_REQUESTED_WITH="XMLHttpRequest")

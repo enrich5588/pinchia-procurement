@@ -99,6 +99,36 @@ def _delete_asset_image(image):
     transaction.on_commit(delete_if_unused)
 
 
+@transaction.atomic
+def delete_asset(pk):
+    asset = Asset.objects.select_for_update().get(pk=pk)
+    revisions = asset.revision_registrations.all()
+    if revisions.filter(status__in=[
+        AssetRegistration.Status.PENDING, AssetRegistration.Status.RETURNED,
+    ]).exists():
+        raise ValidationError("這筆財產仍有未結案的異動申請，請先處理申請再刪除。")
+
+    # Keep the original registration and point it at a remaining asset from the same case.
+    registration = getattr(asset, "registration", None)
+    if registration is not None:
+        registration.asset = registration.created_assets.exclude(pk=pk).order_by("pk").first()
+        registration.save(update_fields=["asset"])
+    for revision in revisions:
+        revision.target_asset = None
+        revision.save(update_fields=["target_asset"])
+
+    for image in asset.images.all():
+        if image.registration_id:
+            image.asset = None
+            image.save(update_fields=["asset"])
+        else:
+            _delete_asset_image(image)
+
+    remember_asset_number(asset.asset_no)
+    asset.delete()
+    return asset
+
+
 def create_registered_assets(registration, asset_data, numbers, user, uploads=()):
     stored_files = []
     try:
@@ -147,9 +177,9 @@ def save_asset_form(form, user):
             asset = form.save(commit=False)
             if not asset.pk:
                 asset.created_by = user
-            elif "asset_no" in form.changed_data:
+            else:
                 previous = Asset.objects.select_for_update().get(pk=asset.pk)
-                if previous.asset_no != asset.asset_no:
+                if "asset_no" in form.changed_data and previous.asset_no != asset.asset_no:
                     remember_asset_number(previous.asset_no)
             asset.updated_by = user
             asset.save()

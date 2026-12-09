@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}刪除財產｜品嘉建設集團{% endblock %}
+{% block content %}
+<div class="page-head"><h1>刪除財產</h1></div>
+<form class="panel" method="post" action="{% url 'asset_delete' asset.pk %}">
+  {% csrf_token %}
+  <div class="panel-body">
+    <p>確定要從財產清冊永久刪除 <strong>{{ asset.asset_no }} {{ asset.name }}</strong>？</p>
+    {% if error %}<p class="hint warning" role="alert">{{ error }}</p>{% endif %}
+  </div>
+  <div class="form-actions">
+    <a class="btn secondary" href="{% url 'asset_detail' asset.pk %}">取消</a>
+    <button class="btn danger" type="submit">確認刪除</button>
+  </div>
+</form>
+{% endblock %}

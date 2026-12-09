@@ -8,11 +8,11 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, OperationalError, connection, transaction
 from django.db.models import Count, Q
-from django.http import HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
 from organization.gate import feature_required
 from organization.models import Department, user_department
@@ -51,6 +51,7 @@ from .services import (
     asset_number_prefix,
     close_registration,
     create_registered_assets,
+    delete_asset,
     next_registration_case_no,
     save_asset_form,
     save_registration_images,
@@ -419,6 +420,8 @@ def asset_edit(request, pk):
     if request.method == "POST" and form.is_valid():
         try:
             asset = save_asset_form(form, request.user)
+        except Asset.DoesNotExist as exc:
+            raise Http404 from exc
         except IntegrityError:
             number = form.cleaned_data["asset_no"]
             if not Asset.objects.filter(asset_no__iexact=number).exclude(pk=pk).exists():
@@ -439,6 +442,34 @@ def asset_edit(request, pk):
         submit_label="儲存變更",
         status=422 if request.method == "POST" and _is_modal_request(request) else 200,
     )
+
+
+@login_required
+@feature_required
+@require_http_methods(["GET", "POST"])
+def asset_delete(request, pk):
+    if not can_manage_assets(request.user):
+        raise PermissionDenied("只有具備處理權限的人員可刪除公司財產。")
+
+    error = ""
+    if request.method == "POST":
+        try:
+            asset = delete_asset(pk)
+        except Asset.DoesNotExist as exc:
+            raise Http404 from exc
+        except ValidationError as exc:
+            error = exc.messages[0]
+        except OperationalError as exc:
+            if not _is_database_busy(exc):
+                raise
+            error = "目前有其他財產資料正在儲存，請稍後再試。"
+        else:
+            messages.success(request, f"已刪除財產：{asset}")
+            return redirect("asset_list")
+
+    asset = get_object_or_404(Asset, pk=pk)
+    return render(request, "assets/asset_confirm_delete.html", {"asset": asset, "error": error},
+                  status=409 if error else 200)
 
 
 @login_required
