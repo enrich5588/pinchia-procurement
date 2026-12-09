@@ -7,15 +7,22 @@
   </section>
   {% endif %}
   {% if is_modal %}<div class="modal-head"><h2 id="asset-modal-title">{{ form_title }}</h2></div>{% else %}<h2 id="asset-modal-title" class="sr-only">{{ form_title }}</h2>{% endif %}
-  <form method="post" enctype="multipart/form-data" action="{{ form_action }}" data-asset-form data-number-check-url="{% url 'asset_number_check' %}">
+  <form method="post" enctype="multipart/form-data" action="{{ form_action }}" data-asset-form data-number-check-url="{% url 'asset_number_check' %}"{% if form.initial.asset_no and not form.suggest_number %} data-current-asset-number="{{ form.initial.asset_no }}"{% endif %}{% if form.suggest_number %} data-number-suggestion-url="{% url 'registration_asset_number' %}"{% if form.is_bound %} data-number-form-bound{% endif %}{% endif %}>
     {% csrf_token %}
     {{ form.non_field_errors }}
     <section class="panel">
-      <div class="panel-head"><div><h2><span class="section-number">01</span>基本資料</h2><p>{% if is_edit %}財產編號建立後不可修改。{% else %}標示 * 的欄位為必填。{% endif %}</p></div></div>
-      <div class="panel-body"><div class="form-grid">{% for field in form %}{% if field.name == "asset_no" or field.name == "name" or field.name == "company" or field.name == "category" or field.name == "brand" or field.name == "specification" %}{% include "includes/model_field.html" %}{% endif %}{% endfor %}</div></div>
+      <div class="panel-head"><div><h2><span class="section-number">01</span>基本資料</h2>{% if form.suggest_number %}<p>核准後每組編號各建立一件財產。</p>{% endif %}</div></div>
+      <div class="panel-body"><div class="form-grid">
+        {% if form.suggest_number %}
+          {% include "assets/_approval_asset_numbers.html" with field=form.asset_no number_warning=form.number_suggestion_warning %}
+        {% else %}
+          {% include "includes/model_field.html" with field=form.asset_no %}
+        {% endif %}
+        {% for field in form %}{% if field.name == "name" or field.name == "company" or field.name == "category" or field.name == "brand" or field.name == "specification" %}{% include "includes/model_field.html" %}{% endif %}{% endfor %}
+      </div></div>
     </section>
     <section class="panel">
-      <div class="panel-head"><div><h2><span class="section-number">02</span>採購價格</h2><p>合計為單價＋營業稅，不乘以數量。</p></div></div>
+      <div class="panel-head"><div><h2><span class="section-number">02</span>採購價格</h2>{% if not form.registration_total %}<p>合計為單價＋營業稅，不乘以數量。</p>{% endif %}</div></div>
       <div class="panel-body"><div class="form-grid">{% for field in form %}{% if field.name == "quantity" or field.name == "unit_price" or field.name == "business_tax" or field.name == "total" %}{% include "includes/model_field.html" %}{% endif %}{% endfor %}</div></div>
     </section>
     <section class="panel">

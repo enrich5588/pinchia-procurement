@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static asset_display %}
 {% block title %}財產清冊｜品嘉建設集團{% endblock %}
 {% block extra_head %}
   <script src="{% static 'assets/asset-filter.js' %}" defer></script>
-  <script src="{% static 'assets/asset-form.js' %}" defer></script>
+  {% include "assets/_asset_form_script.html" %}
   <script src="{% static 'assets/asset-modal.js' %}" defer></script>
 {% endblock %}
 {% block content %}
@@ -23,8 +23,8 @@
 </div>
 <div class="stats" aria-label="目前清冊統計">
   <div class="stat accent"><span class="label">財產總筆數</span><span class="stat-icon">{% include "includes/icon.html" with name="box" %}</span><strong>{{ summary.total }}</strong><span class="sub">{% if can_manage %}目前結果 · 全公司{% else %}目前結果{% endif %}</span></div>
-  <div class="stat"><span class="label">資訊設備</span><span class="stat-icon">{% include "includes/icon.html" with name="screen" %}</span><strong>{{ summary.it_equipment }}</strong><span class="sub">電腦、螢幕與辦公設備</span></div>
-  <div class="stat"><span class="label">桌椅櫃子</span><strong>{{ summary.furniture }}</strong><span class="sub">辦公家具</span></div>
+  <div class="stat"><span class="label">電腦設備</span><span class="stat-icon">{% include "includes/icon.html" with name="screen" %}</span><strong>{{ summary.it_equipment }}</strong><span class="sub">電腦、螢幕與周邊設備</span></div>
+  <div class="stat"><span class="label">辦公器具</span><strong>{{ summary.furniture }}</strong><span class="sub">辦公家具及器材</span></div>
   <div class="stat"><span class="label">其他資產</span><strong>{{ summary.other }}</strong><span class="sub">其他設備與資源</span></div>
 </div>
 <section class="panel" data-list-filter>
@@ -70,7 +70,7 @@
           <td data-label="財產規格型號">{{ asset.specification|default:"尚未填寫" }}</td>
           <td data-label="圖片"><div class="asset-image-thumbnails">{% for photo in asset.images.all %}<a href="{% url 'asset_image' photo.pk %}" target="_blank" rel="noopener" aria-label="查看 {{ asset.name }} 圖片 {{ forloop.counter }}"><img src="{% url 'asset_image' photo.pk %}" alt="{{ asset.name }} 圖片 {{ forloop.counter }}" loading="lazy"></a>{% empty %}<span class="muted">尚無圖片</span>{% endfor %}</div></td>
           <td data-label="所屬部門"><strong>{{ asset.department.name }}</strong></td>
-          <td data-label="保管人員">{% if asset.custodian %}{{ asset.custodian.username }}{% else %}部門資產{% endif %}</td>
+          <td data-label="保管人員">{% if asset.custodian %}{{ asset.custodian|custodian_display }}{% else %}部門資產{% endif %}</td>
           <td data-label="合計"><strong>{{ asset.total|floatformat:2 }}</strong></td>
           <td data-label="數量">{{ asset.quantity }}</td>
           <td data-label="採購日期">{{ asset.purchase_date|date:"Y/m/d" }}</td>

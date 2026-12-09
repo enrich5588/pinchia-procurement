@@ -4,7 +4,7 @@
   {{ block.super }}
   {% if form.is_multipart %}
     <link rel="stylesheet" href="{% static 'assets/asset-form.css' %}">
-    <script src="{% static 'assets/asset-form.js' %}" defer></script>
+    {% include "assets/_asset_form_script.html" %}
     <script src="{% static 'assets/rental-camera.js' %}" defer></script>
   {% endif %}
 {% endblock %}

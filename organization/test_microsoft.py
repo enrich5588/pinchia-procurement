@@ -233,13 +233,14 @@ class MicrosoftIdentityTests(OpenPanelsTestCase):
         self.assertEqual(MicrosoftIdentity.objects.count(), 1)
 
     def test_empty_department_guests_or_mismatched_ids_never_create_users(self):
+        original_departments = set(Department.objects.values_list("pk", flat=True))
         for changes in [{"department": None}, {"department": "  "}, {"department": "x" * 101},
                         {"userType": "Guest"}, {"userType": None}, {"id": str(uuid4())}]:
             with self.subTest(changes=changes):
                 with self.assertRaises(MicrosoftLoginError):
                     synchronize_user(claims(), profile(**changes))
                 self.assertFalse(get_user_model().objects.exists())
-                self.assertFalse(Department.objects.exists())
+                self.assertEqual(set(Department.objects.values_list("pk", flat=True)), original_departments)
 
     def test_matching_email_or_username_does_not_take_over_existing_account(self):
         existing = get_user_model().objects.create_superuser(

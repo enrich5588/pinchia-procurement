@@ -99,12 +99,13 @@ class DirectorySyncTests(TestCase):
         self.assertFalse(UserProfile.objects.filter(user_id=user_id).exists())
 
     def test_failed_second_page_never_imports_partial_directory_and_retries(self):
+        original_departments = set(Department.objects.values_list("pk", flat=True))
         self.http.side_effect = [page([employee()], **{"@odata.nextLink": "https://graph.microsoft.com/v1.0/users?next=2"}),
                                  Mock(status_code=403)]
         with self.assertRaisesMessage(DepartmentSyncError, "User.Read.All"):
             sync_departments()
         self.assertFalse(MicrosoftIdentity.objects.exists())
-        self.assertFalse(Department.objects.exists())
+        self.assertEqual(set(Department.objects.values_list("pk", flat=True)), original_departments)
         state = DepartmentSyncState.objects.get(pk=1)
         self.assertIsNone(state.last_success)
         self.assertIsNone(state.lease_until)

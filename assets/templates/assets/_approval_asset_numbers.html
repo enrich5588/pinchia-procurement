@@ -1,0 +1,5 @@
+<div class="span-all" data-asset-number-group{% if expected_quantity %} data-number-quantity="{{ expected_quantity }}"{% endif %}>
+  {% include "includes/model_field.html" with number_lines=True %}
+  <p class="number-status" data-state="error" data-asset-number-count-error aria-live="polite" hidden></p>
+  <p class="number-status" data-number-suggestion-warning aria-live="polite"{% if not number_warning %} hidden{% endif %}>{{ number_warning }}</p>
+</div>

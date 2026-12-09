@@ -19,7 +19,7 @@ class PanelTests(TestCase):
         self.admin = User.objects.create_superuser('panel-admin')
         self.user = User.objects.create_user('panel-user')
         self.manager = User.objects.create_user('panel-manager')
-        self.department = Department.objects.create(name='管理與事業發展部')
+        self.department = Department.objects.get(name='管理與事業發展部')
         for user in [self.user, self.manager]:
             UserProfile.objects.create(user=user, department=self.department)
         self.url = reverse('panel_management')
@@ -189,7 +189,7 @@ class PanelDefaultTests(TestCase):
     def test_system_management_stays_admin_only_with_all_panels_developing(self):
         admin = get_user_model().objects.create_superuser('system-panel-admin')
         staff = get_user_model().objects.create_user('system-panel-staff', is_staff=True)
-        department = Department.objects.create(name='管理與事業發展部')
+        department = Department.objects.get(name='管理與事業發展部')
         UserProfile.objects.create(user=staff, department=department)
         PermissionRule.objects.create(user=staff, permission='database.monitor', effect='allow')
         for user, allowed in [(staff, False), (admin, True)]:

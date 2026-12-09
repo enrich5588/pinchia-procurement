@@ -22,7 +22,7 @@ class PermissionTests(OpenPanelsTestCase):
     def setUp(self):
         User = get_user_model()
         self.department = Department.objects.create(name="資訊部")
-        self.management = Department.objects.create(name=MANAGEMENT_DEPARTMENT_NAME)
+        self.management = Department.objects.get(name=MANAGEMENT_DEPARTMENT_NAME)
         self.user = User.objects.create_user("permission-staff")
         self.other = User.objects.create_user("permission-other")
         self.manager = User.objects.create_user("permission-manager")
@@ -62,8 +62,8 @@ class PermissionTests(OpenPanelsTestCase):
     def test_directory_lists_targets_without_target_dropdown(self):
         self.client.force_login(self.admin)
         response = self.client.get(reverse("permission_management"))
-        self.assertEqual({entry["id"] for entry in response.context["target_list"]},
-                         set(Department.objects.values_list("pk", flat=True)))
+        self.assertEqual(response.context["total_targets"], Department.objects.count())
+        self.assertEqual(len(response.context["target_list"]), 20)
         self.assertNotContains(response, '<select name="target"')
         self.assertContains(response, 'type="search"')
         response = self.client.get(reverse("permission_management"), {"scope": "user"})
@@ -73,16 +73,24 @@ class PermissionTests(OpenPanelsTestCase):
     def test_directory_search_matches_department_name(self):
         self.client.force_login(self.admin)
         response = self.client.get(reverse("permission_management"), {"q": "資訊"})
-        self.assertEqual([entry["id"] for entry in response.context["target_list"]], [self.department.pk])
+        self.assertEqual(
+            {entry["id"] for entry in response.context["target_list"]},
+            {self.department.pk, Department.objects.get(name="AI資訊部").pk},
+        )
         self.assertEqual(response.context["total_targets"], Department.objects.count())
 
     def test_department_pagination_has_twenty_unique_items_per_page(self):
         Department.objects.bulk_create([Department(name=f"分頁部門 {i:02d}") for i in range(43)])
         self.client.force_login(self.admin)
-        pages = [self.client.get(reverse("permission_management"), {"page": page}) for page in [1, 2, 3]]
-        self.assertEqual([len(r.context["target_list"]) for r in pages], [20, 20, 5])
+        full_pages, remainder = divmod(Department.objects.count(), 20)
+        page_sizes = [20] * full_pages + ([remainder] if remainder else [])
+        pages = [
+            self.client.get(reverse("permission_management"), {"page": page})
+            for page in range(1, len(page_sizes) + 1)
+        ]
+        self.assertEqual([len(r.context["target_list"]) for r in pages], page_sizes)
         ids = [item["id"] for r in pages for item in r.context["target_list"]]
-        self.assertEqual(len(set(ids)), 45)
+        self.assertEqual(len(set(ids)), len(ids))
         self.assertEqual(set(ids), set(Department.objects.values_list("pk", flat=True)))
         self.assertFalse(pages[0].context["previous_page_url"])
         self.assertFalse(pages[-1].context["next_page_url"])
@@ -114,7 +122,7 @@ class PermissionTests(OpenPanelsTestCase):
         Department.objects.bulk_create([Department(name=f"頁碼測試 {i:02d}") for i in range(23)])
         self.client.force_login(self.admin)
         for value, expected in [("oops", 1), ("999", 2), ("-1", 2)]:
-            response = self.client.get(reverse("permission_management"), {"page": value})
+            response = self.client.get(reverse("permission_management"), {"page": value, "q": "頁碼測試"})
             self.assertEqual(response.context["directory_page"].number, expected)
         response = self.client.get(reverse("permission_management"), {"q": "不存在的部門", "page": "999"})
         self.assertEqual(response.context["directory_page"].number, 1)
@@ -379,6 +387,7 @@ class ManagementMigrationTests(OpenPanelsTestCase):
         migration.seed_management(apps, SimpleNamespace(connection=connection))
 
     def test_short_name_is_renamed_preserving_profiles_and_department_id(self):
+        Department.objects.filter(name=MANAGEMENT_DEPARTMENT_NAME).delete()
         legacy = Department.objects.create(name="管理部")
         user = get_user_model().objects.create_user("legacy-manager")
         UserProfile.objects.create(user=user, department=legacy)
@@ -390,7 +399,7 @@ class ManagementMigrationTests(OpenPanelsTestCase):
 
     def test_existing_official_and_legacy_departments_are_not_merged_or_regranted(self):
         legacy = Department.objects.create(name="管理部")
-        official = Department.objects.create(name=MANAGEMENT_DEPARTMENT_NAME)
+        official = Department.objects.get(name=MANAGEMENT_DEPARTMENT_NAME)
         PermissionRule.objects.filter(department=official, permission="assets.manage").update(effect="deny")
         self.migrate_defaults()
         self.assertTrue(Department.objects.filter(pk=legacy.pk, name="管理部").exists())

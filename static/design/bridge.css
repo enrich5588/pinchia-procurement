@@ -47,6 +47,16 @@ dialog.dialog-wide{width:min(980px,calc(100% - 24px))}
 .quick span{display:block}
 .activity a{color:inherit}
 .activity a:hover{color:var(--gold-text)}
+.custodian-email,.field .custodian-email{font-size:.875em;color:var(--muted);overflow-wrap:anywhere}
+td .sub.custodian-info{font-size:12px}
+@supports (appearance:base-select){
+  .custodian-select,.custodian-select::picker(select){appearance:base-select}
+  .custodian-select::picker(select){background:white;border:1px solid var(--line);border-radius:6px}
+  .custodian-select option{display:block;padding:7px 12px;white-space:normal}
+  .custodian-select option::checkmark{margin-inline-end:6px}
+  .custodian-select option:hover,.custodian-select option:focus-visible{background:var(--gray-soft)}
+  .custodian-select selectedcontent{display:block;min-width:0;white-space:normal}
+}
 @media(max-width:760px){
   .row-actions{justify-content:flex-start}
   .row-actions .btn{flex:0 0 auto}

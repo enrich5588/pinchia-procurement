@@ -1,3 +1,4 @@
+{% load asset_display %}
 <div class="panel">
   <div class="detail-title">
     <span class="asset-icon">{% include "includes/icon.html" with name="box" %}</span>
@@ -17,7 +18,7 @@
       <div><dt>營業稅</dt><dd>{% if asset.business_tax is not None %}{{ asset.business_tax|floatformat:2 }}{% else %}—{% endif %}</dd></div>
       <div><dt>合計</dt><dd><strong>{{ asset.total|floatformat:2 }}</strong><span class="sub">單價＋營業稅，不乘以數量</span></dd></div>
       <div><dt>所屬部門</dt><dd>{{ asset.department.name }}</dd></div>
-      <div><dt>保管人員</dt><dd>{% if asset.custodian %}{{ asset.custodian.username }}{% else %}部門資產（共用資源）{% endif %}</dd></div>
+      <div><dt>保管人員</dt><dd>{% if asset.custodian %}{{ asset.custodian|custodian_display }}{% else %}部門資產（共用資源）{% endif %}</dd></div>
       <div><dt>採購日期</dt><dd>{{ asset.purchase_date|date:"Y/m/d" }}</dd></div>
       <div><dt>使用年限</dt><dd>{% if asset.useful_life_years %}{{ asset.useful_life_years }} 年{% else %}未設定{% endif %}</dd></div>
       <div class="span-all"><dt>配件</dt><dd>{{ asset.accessories|default:"—"|linebreaksbr }}</dd></div>

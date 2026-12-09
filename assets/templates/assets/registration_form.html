@@ -1,7 +1,6 @@
 {% extends "base.html" %}
-{% load static %}
 {% block title %}{{ form_title }}｜品嘉建設集團{% endblock %}
-{% block extra_head %}<script src="{% static 'assets/asset-form.js' %}" defer></script>{% endblock %}
+{% block extra_head %}{% include "assets/_asset_form_script.html" %}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div><p class="eyebrow">資產管理</p><h1>{{ form_title }}</h1><p class="subtitle">新購財產與資料異動，統一送審、核准入冊。</p></div>

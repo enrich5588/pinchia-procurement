@@ -21,7 +21,7 @@ class RegistrationImageTests(OpenPanelsTestCase):
         storage_patch.start()
         self.addCleanup(storage_patch.stop)
         self.department = Department.objects.create(name="資訊部")
-        management = Department.objects.create(name="管理與事業發展部")
+        management = Department.objects.get(name="管理與事業發展部")
         self.staff = self.user("staff", self.department)
         self.peer = self.user("peer", self.department)
         self.manager = self.user("manager", management)
@@ -34,7 +34,7 @@ class RegistrationImageTests(OpenPanelsTestCase):
 
     def data(self, **overrides):
         data = {"name": "登記筆電", "company": Asset.Company.PINJIA_DEVELOPMENT,
-                "category": Asset.Category.IT_EQUIPMENT, "quantity": 1,
+                "category": "電腦設備-筆電", "quantity": 1,
                 "department": self.department.pk,
                 "custodian": self.staff.pk, "purchase_date": "2026-09-17"}
         data.update(overrides)
@@ -128,6 +128,26 @@ class RegistrationImageTests(OpenPanelsTestCase):
         for item in items:
             item.refresh_from_db()
             self.assertEqual(item.asset.images.count(), 2)
+
+    def test_split_assets_share_registration_images_without_removing_each_others_images(self):
+        item = self.create()
+        self.client.force_login(self.manager)
+        response = self.client.post(reverse("registration_approve", args=[item.pk]), self.data(
+            quantity=2, asset_no="IMG-FIRST\nIMG-SECOND", images=[picture()],
+        ))
+        self.assertRedirects(response, reverse("registration_list"))
+        first, second = item.created_assets.order_by("pk")
+        self.assertEqual(first.images.count(), 3)
+        self.assertEqual(second.images.count(), 3)
+        copied = second.images.get(image=first.images.first().image.name)
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(reverse("asset_edit", args=[second.pk]), self.data(
+                asset_no=second.asset_no, remove_images=[copied.pk],
+            ))
+        self.assertRedirects(response, reverse("asset_list"))
+        self.assertEqual(first.images.count(), 3)
+        self.assertEqual(second.images.count(), 2)
+        self.assertTrue(copied.image.storage.exists(copied.image.name))
 
     def test_other_requests_images_cannot_be_removed(self):
         first, second = self.create(), self.create()

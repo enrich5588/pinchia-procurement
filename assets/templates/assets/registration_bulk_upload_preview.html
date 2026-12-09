@@ -11,7 +11,7 @@
   <section class="panel">
     <div class="panel-head"><div><h2>請逐筆核對資料</h2><p>可直接修改欄位；取消勾選的資料不會建立申請。</p></div></div>
     <div class="table-wrap"><table class="import-table mini-table">
-      <thead><tr><th>送出</th><th>Excel 列</th><th>狀態</th><th>公司*</th><th>財產類別*</th><th>財產名稱*</th><th>廠牌</th><th>規格型號</th><th>配件</th><th>數量*</th><th>單價</th><th>營業稅</th><th>所屬部門（選填）</th><th>保管人員</th><th>採購日期*</th><th>圖片</th><th>備註</th></tr></thead>
+      <thead><tr><th>送出</th><th>Excel 列</th><th>狀態</th><th>公司*</th><th>財產類別*</th><th>財產名稱*</th><th>廠牌</th><th>規格型號</th><th>配件</th><th>數量*</th><th>單價</th><th>營業稅</th><th>所屬部門</th><th>保管人員</th><th>採購日期*</th><th>圖片</th><th>備註</th></tr></thead>
       <tbody>{% for form in formset %}
         <tr{% if form.errors %} class="row-error"{% endif %}>
           <td>{{ form.row_index }}{{ form.include }}</td><td>{{ form.source_row_number.value }}</td>

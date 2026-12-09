@@ -32,7 +32,7 @@ def registration_workbook_upload(rows):
 
 class RegistrationBulkUploadTests(OpenPanelsTestCase):
     def setUp(self):
-        self.management = Department.objects.create(name="管理與事業發展部")
+        self.management = Department.objects.get(name="管理與事業發展部")
         self.it = Department.objects.create(name="資訊部")
         self.manager = User.objects.create_user("manager", password="x")
         self.staff = User.objects.create_user("tony", password="x")
@@ -149,16 +149,18 @@ class RegistrationBulkUploadTests(OpenPanelsTestCase):
         self.assertRedirects(confirm, reverse("registration_list"))
         self.assertIsNone(AssetRegistration.objects.get().custodian)
 
-    def test_bulk_import_allows_blank_department(self):
+    def test_bulk_import_uses_applicant_department_despite_excel_or_post_override(self):
         client = self.client_for(self.staff)
         row = self.valid_row()
-        row[12] = ""
+        row[12] = self.management.name
         response = client.post(reverse("registration_bulk_upload"), {"excel_file": registration_workbook_upload([row])})
         batch = AssetImportBatch.objects.latest("pk")
         self.assertEqual(len(batch.rows), 1)
         self.assertFalse(batch.skipped)
-        response = client.post(reverse("registration_bulk_upload_preview", args=[batch.pk]), self.preview_post_data(batch))
+        data = self.preview_post_data(batch)
+        data["rows-0-department"] = str(self.management.pk)
+        response = client.post(reverse("registration_bulk_upload_preview", args=[batch.pk]), data)
         self.assertEqual(response.status_code, 302)
         record = AssetRegistration.objects.get()
-        self.assertIsNone(record.department_id)
+        self.assertEqual(record.department_id, self.it.pk)
         self.assertEqual(record.custodian, self.staff)

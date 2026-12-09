@@ -1,3 +1,4 @@
+{% load asset_display %}
 <div class="panel">
   <div class="detail-title">
     <span class="asset-icon">{% include "includes/icon.html" with name="file" %}</span>
@@ -18,11 +19,19 @@
       <div><dt>營業稅</dt><dd>{% if registration.business_tax is not None %}{{ registration.business_tax|floatformat:2 }}{% else %}—{% endif %}</dd></div>
       <div><dt>合計</dt><dd><strong>{{ registration.total|floatformat:2 }}</strong></dd></div>
       <div><dt>所屬部門</dt><dd>{{ registration.department.name }}</dd></div>
-      <div><dt>保管人員</dt><dd>{% if registration.custodian %}{{ registration.custodian.username }}{% else %}部門資產（共用資源）{% endif %}</dd></div>
+      <div><dt>保管人員</dt><dd>{% if registration.custodian %}{{ registration.custodian|custodian_display }}{% else %}部門資產（共用資源）{% endif %}</dd></div>
       <div><dt>採購日期</dt><dd>{{ registration.purchase_date|date:"Y/m/d" }}</dd></div>
       <div><dt>使用年限</dt><dd>{% if registration.useful_life_years %}{{ registration.useful_life_years }} 年{% else %}—{% endif %}</dd></div>
       <div class="span-all"><dt>備註（保固期限等）</dt><dd>{{ registration.notes|default:"—"|linebreaksbr }}</dd></div>
-      {% if registration.asset %}<div><dt>財產編號</dt><dd>{{ registration.asset.asset_no }}</dd></div>{% endif %}
+      {% if registered_assets %}<div class="span-all"><dt>建立的財產編號</dt><dd>
+        <ul>
+          {% for asset in registered_assets %}
+            <li>{{ asset.asset_no }}{% if can_revise_registered_assets and viewer_department_id and asset.department_id == viewer_department_id %}
+              <a class="text-link" href="{% url 'asset_revise' asset.pk %}" data-asset-form-url="{% url 'asset_revise' asset.pk %}">再次修改</a>
+            {% endif %}</li>
+          {% endfor %}
+        </ul>
+      </dd></div>{% endif %}
       {% if registration.target_asset %}<div><dt>異動財產編號</dt><dd>{{ registration.target_asset.asset_no }}</dd></div>{% endif %}
     </dl>
     {% include "assets/_registration_images.html" with images=registration.images.all %}

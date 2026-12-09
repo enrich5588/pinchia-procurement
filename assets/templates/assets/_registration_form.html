@@ -1,14 +1,14 @@
 <div data-asset-form-content>
   {% if is_modal %}<div class="modal-head"><h2 id="asset-modal-title">{{ form_title }}</h2></div>{% else %}<h2 id="asset-modal-title" class="sr-only">{{ form_title }}</h2>{% endif %}
   {% if source_asset %}<div class="hint warning">{% include "includes/icon.html" with name="info" %}<div>此修改將建立新的異動申請。管理部核准前，財產清冊中的 {{ source_asset.asset_no }} 仍保留原資料。</div></div>{% endif %}
-  <form method="post" enctype="multipart/form-data" action="{{ form_action }}" data-asset-form data-custodian-options-url="{% url 'registration_custodians' %}">
+  <form method="post" enctype="multipart/form-data" action="{{ form_action }}" data-asset-form>
     {% csrf_token %}{{ form.non_field_errors }}
     <section class="panel">
-      <div class="panel-head"><div><h2><span class="section-number">01</span>基本資料</h2><p>所屬部門預設為登入者所屬部門，可依實際需求修改。</p></div></div>
+      <div class="panel-head"><div><h2><span class="section-number">01</span>基本資料</h2><p>所屬部門依登入帳號帶入。</p></div></div>
       <div class="panel-body"><div class="form-grid">{% for field in form %}{% if field.name == "name" or field.name == "company" or field.name == "category" or field.name == "brand" or field.name == "specification" %}{% include "includes/model_field.html" %}{% endif %}{% endfor %}</div></div>
     </section>
     <section class="panel">
-      <div class="panel-head"><div><h2><span class="section-number">02</span>採購價格</h2><p>合計為單價＋營業稅，不乘以數量。</p></div></div>
+      <div class="panel-head"><div><h2><span class="section-number">02</span>採購價格</h2></div></div>
       <div class="panel-body"><div class="form-grid">{% for field in form %}{% if field.name == "quantity" or field.name == "unit_price" or field.name == "business_tax" or field.name == "total" %}{% include "includes/model_field.html" %}{% endif %}{% endfor %}</div></div>
     </section>
     <section class="panel">

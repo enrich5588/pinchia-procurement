@@ -30,7 +30,7 @@ class AssetImageTests(OpenPanelsTestCase):
         )
         storage_patch.start()
         self.addCleanup(storage_patch.stop)
-        self.management = Department.objects.create(name="管理與事業發展部")
+        self.management = Department.objects.get(name="管理與事業發展部")
         self.department = Department.objects.create(name="資訊部")
         self.other_department = Department.objects.create(name="其他部門")
         self.manager = self.user("manager", self.management)
@@ -47,7 +47,7 @@ class AssetImageTests(OpenPanelsTestCase):
         data = {
             "asset_no": "IMG-001", "name": "相機",
             "company": Asset.Company.PINJIA_DEVELOPMENT,
-            "category": Asset.Category.OTHER, "quantity": 1,
+            "category": "數位電子-數位相機", "quantity": 1,
             "department": self.department.pk, "purchase_date": "2026-09-17",
         }
         data.update(overrides)

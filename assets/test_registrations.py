@@ -14,9 +14,9 @@ from .models import Asset, AssetRegistration
 
 class AssetRegistrationTests(OpenPanelsTestCase):
     def setUp(self):
-        self.it = Department.objects.create(name="資訊部")
+        self.it = Department.objects.get(name="AI資訊部")
         self.business = Department.objects.create(name="都更事業部")
-        self.management = Department.objects.create(name="管理與事業發展部")
+        self.management = Department.objects.get(name="管理與事業發展部")
         self.staff = self._user("staff", self.it)
         self.other_staff = self._user("other", self.business)
         self.manager = self._user("manager", self.management)
@@ -34,7 +34,7 @@ class AssetRegistrationTests(OpenPanelsTestCase):
     def _data(self, **overrides):
         data = {
             "name": "申請筆電", "company": Asset.Company.PINJIA_ASSET,
-            "category": Asset.Category.IT_EQUIPMENT,
+            "category": "電腦設備-筆電",
             "brand": "ASUS", "specification": "ExampleBook 14", "custodian": self.staff.pk,
             "accessories": "變壓器", "quantity": 1,
             "unit_price": "20000.00", "business_tax": "1000.00",
@@ -50,7 +50,7 @@ class AssetRegistrationTests(OpenPanelsTestCase):
         department = applicant.profile.department
         return AssetRegistration.objects.create(
             case_no=case_no, name="申請筆電", company=Asset.Company.PINJIA_ASSET,
-            category=Asset.Category.IT_EQUIPMENT, brand="ASUS",
+            category="電腦設備-筆電", brand="ASUS",
             specification="ExampleBook 14", accessories="變壓器", quantity=1,
             unit_price="20000.00", business_tax="1000.00", department=department,
             custodian=applicant, purchase_date=date(2026, 8, 21),
@@ -78,22 +78,25 @@ class AssetRegistrationTests(OpenPanelsTestCase):
     def test_create_assigns_department_audit_status_and_daily_case_number(self, _):
         client = self._client(self.staff)
         first = client.post(reverse("registration_create"), self._data())
-        second = client.post(reverse("registration_create"), self._data(name="第二件"))
+        second = client.post(reverse("registration_create"), self._data(
+            name="第二件", quantity=3, unit_price="20.15", business_tax="1.07", total="0.00",
+        ))
         self.assertRedirects(first, reverse("registration_list"))
         self.assertRedirects(second, reverse("registration_list"))
         registrations = list(AssetRegistration.objects.order_by("case_no"))
         self.assertEqual([item.case_no for item in registrations], ["260821001", "260821002"])
         self.assertTrue(all(item.brand == "ASUS" for item in registrations))
         self.assertTrue(all(item.company == Asset.Company.PINJIA_ASSET for item in registrations))
-        self.assertTrue(all(str(item.total) == "21000.00" for item in registrations))
+        self.assertEqual([str(item.total) for item in registrations], ["21000.00", "63.66"])
         self.assertTrue(all(item.department == self.it for item in registrations))
         self.assertTrue(all(item.applicant == self.staff for item in registrations))
         self.assertTrue(all(item.status == AssetRegistration.Status.PENDING for item in registrations))
         self.assertTrue(all(item.applied_at and item.modified_at for item in registrations))
 
-    def test_department_is_editable_and_wrong_custodian_is_rejected(self):
+    def test_department_is_locked_and_wrong_custodian_is_rejected(self):
         form = AssetRegistrationForm(department=self.it)
-        self.assertIn("department", form.fields)
+        self.assertTrue(form.fields["department"].disabled)
+        self.assertEqual(list(form.fields["department"].queryset), [self.it])
         self.assertEqual(form.initial["department"], self.it.pk)
         for hidden_name in (
             "case_no", "status", "applied_at", "applicant",
@@ -106,15 +109,13 @@ class AssetRegistrationTests(OpenPanelsTestCase):
         self.assertContains(response, "errorlist")
         self.assertFalse(AssetRegistration.objects.exists())
 
-    def test_staff_can_select_another_department_and_matching_custodian(self):
+    def test_staff_cannot_submit_another_department_and_matching_custodian(self):
         response = self._client(self.staff).post(
             reverse("registration_create"),
             self._data(department=self.business.pk, custodian=self.other_staff.pk),
         )
-        self.assertRedirects(response, reverse("registration_list"))
-        registration = AssetRegistration.objects.get()
-        self.assertEqual(registration.department, self.business)
-        self.assertEqual(registration.custodian, self.other_staff)
+        self.assertContains(response, "只能申請自己所屬部門的財產")
+        self.assertFalse(AssetRegistration.objects.exists())
 
     def test_staff_can_register_shared_department_asset_without_custodian(self):
         response = self._client(self.staff).post(
@@ -145,13 +146,52 @@ class AssetRegistrationTests(OpenPanelsTestCase):
         self.assertIsNone(registration.asset.custodian)
 
     def test_custodian_options_endpoint_filters_by_department(self):
-        response = self._client(self.staff).get(
+        client = self._client(self.staff)
+        excluded = client.get(
             reverse("registration_custodians"), {"department": self.business.pk}
         )
+        self.assertEqual(excluded.json(), {"custodians": []})
+        response = client.get(reverse("registration_custodians"), {"department": self.it.pk})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["custodians"], [
-            {"id": self.other_staff.pk, "label": self.other_staff.username}
+            {"id": self.staff.pk, "label": self.staff.username}
         ])
+
+    def test_custodian_uses_display_name_and_email_across_forms_and_details(self):
+        self.staff.username = "login@example.com"
+        self.staff.first_name = "王小明"
+        self.staff.email = "custodian@example.com"
+        self.staff.save(update_fields=["username", "first_name", "email"])
+        item = self._registration()
+        staff = self._client(self.staff)
+        manager = self._client(self.manager)
+        approval_url = reverse("registration_approve", args=[item.pk])
+        label = '王小明<small class="custodian-email">(custodian@example.com)</small>'
+        for form_response in (
+            staff.get(reverse("registration_create")),
+            manager.get(approval_url),
+            manager.get(reverse("asset_create")),
+        ):
+            self.assertContains(form_response, label)
+        options = staff.get(reverse("registration_custodians")).json()["custodians"]
+        self.assertIn({"id": self.staff.pk, "label": "王小明(custodian@example.com)"}, options)
+        self.assertContains(
+            staff.get(reverse("registration_detail", args=[item.pk])),
+            f"<dt>保管人員</dt><dd>{label}</dd>", html=True,
+        )
+        self.assertRedirects(
+            manager.post(approval_url, self._data(asset_no="NAME-001")),
+            reverse("registration_list"),
+        )
+        item.refresh_from_db()
+        self.assertContains(
+            manager.get(reverse("asset_detail", args=[item.asset_id])),
+            f"<dt>保管人員</dt><dd>{label}</dd>", html=True,
+        )
+        self.assertContains(
+            manager.get(reverse("asset_list")),
+            f'<td data-label="保管人員">{label}</td>', html=True,
+        )
 
     def test_specification_is_optional(self):
         data = self._data(specification="")
@@ -220,6 +260,7 @@ class AssetRegistrationTests(OpenPanelsTestCase):
         self.assertContains(get_response, 'value="ASUS"', html=False)
         self.assertContains(get_response, 'value="申請筆電"', html=False)
         self.assertContains(get_response, 'value="2026-08-21"', html=False)
+        self.assertEqual(get_response.context["form"]["asset_no"].value(), "PCC-20A03-26001")
         data = self._data(asset_no="NEW-001", department=self.it.pk)
         response = self._client(self.manager).post(approve_url, data)
         self.assertRedirects(response, reverse("registration_list"))
@@ -235,6 +276,93 @@ class AssetRegistrationTests(OpenPanelsTestCase):
         self.assertEqual(str(asset.total), "21000.00")
         self.assertIsNotNone(item.closed_at)
         self.assertEqual(asset.created_by, self.manager)
+
+    def test_approval_suggests_next_number_for_submitted_company_department_category_and_year(self):
+        item = self._registration()
+        public = Department.objects.get(name="公用")
+        data = self._data(
+            company=Asset.Company.PINJIA_DEVELOPMENT, department=public.pk,
+            category="電腦設備-螢幕", purchase_date="2025-12-31", custodian="",
+        )
+        Asset.objects.create(
+            asset_no="PCA-00Ａ02-25004", name="舊清冊螢幕", company=data["company"],
+            department=public, category=data["category"], purchase_date=date(2025, 12, 30),
+            created_by=self.manager,
+        )
+        manager = self._client(self.manager)
+        self.assertEqual(
+            manager.get(reverse("registration_asset_number"), data).json()["asset_no"],
+            "PCA-00A02-25005",
+        )
+        self.assertRedirects(
+            manager.post(reverse("registration_approve", args=[item.pk]), {**data, "asset_no": "PCA-00A02-25005"}),
+            reverse("registration_list"),
+        )
+        item.refresh_from_db()
+        self.assertEqual(item.asset.asset_no, "PCA-00A02-25005")
+        self.assertRedirects(
+            manager.post(reverse("asset_edit", args=[item.asset_id]), {**data, "asset_no": "MONITOR-001"}),
+            reverse("asset_list"),
+        )
+        self.assertEqual(
+            manager.get(reverse("registration_asset_number"), data).json()["asset_no"],
+            "PCA-00A02-25006",
+        )
+
+    def test_single_approval_splits_quantity_and_lists_each_number(self):
+        item = self._registration()
+        item.quantity = 3
+        item.save()
+        manager = self._client(self.manager)
+        url = reverse("registration_approve", args=[item.pk])
+        form = manager.get(url).context["form"]
+        self.assertEqual(str(form["total"].value()), "63000.00")
+        self.assertEqual(form.initial["asset_no"], "PCC-20A03-26001\nPCC-20A03-26002\nPCC-20A03-26003")
+        incomplete = self._data(quantity=3, asset_no="CUSTOM-001\n\nPCC-20A03-26001")
+        response = manager.post(url, incomplete, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+        self.assertContains(response, "財產數量為 3 件，已填寫 2 組財產編號。", status_code=422)
+        self.assertFalse(item.created_assets.exists())
+        duplicate = self._data(quantity=3, asset_no="CUSTOM-001\ncustom-001\nPCC-20A03-26002")
+        response = manager.post(url, duplicate, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+        self.assertContains(response, "同一申請的財產編號不可重複", status_code=422)
+        self.assertFalse(item.created_assets.exists())
+
+        data = self._data(quantity=3, asset_no="CUSTOM-001\r\n\r\nPCC-20A03-26001\r\nPCC-20A03-26002")
+        self.assertRedirects(manager.post(url, data), reverse("registration_list"))
+        expected = ["CUSTOM-001", "PCC-20A03-26001", "PCC-20A03-26002"]
+        assets = list(item.created_assets.order_by("pk"))
+        self.assertEqual([asset.asset_no for asset in assets], expected)
+        self.assertEqual([asset.quantity for asset in assets], [1, 1, 1])
+        self.assertTrue(all(str(asset.total) == "21000.00" for asset in assets))
+        self.assertEqual(sum(asset.total for asset in assets), item.total)
+        staff = self._client(self.staff)
+        detail_url = reverse("registration_detail", args=[item.pk])
+        detail = staff.get(detail_url)
+        for number in expected:
+            self.assertContains(detail, number)
+        self.assertRedirects(staff.get(reverse("registration_revise", args=[item.pk])), detail_url)
+        self.assertContains(staff.get(reverse("asset_revise", args=[assets[-1].pk])), expected[-1])
+
+    def test_approval_uses_department_name_with_spaces_and_explains_missing_codes(self):
+        item = self._registration()
+        manager = self._client(self.manager)
+        url = reverse("registration_approve", args=[item.pk])
+        item.department = Department.objects.get(name="都市更新開發二部")
+        item.custodian = None
+        item.save()
+        self.assertEqual(manager.get(url).context["form"]["asset_no"].value(), "PCC-10A03-26001")
+
+        item.department = Department.objects.create(name="AI 資訊部")
+        item.save()
+        self.assertEqual(manager.get(url).context["form"]["asset_no"].value(), "PCC-20A03-26001")
+
+        item.department = Department.objects.create(name="尚未編碼部門")
+        item.category = "資訊設備"
+        item.save()
+        response = manager.get(url)
+        self.assertContains(response, "部門「尚未編碼部門」的代碼")
+        self.assertContains(response, "類別「資訊設備」的代碼")
+        self.assertEqual(response.context["form"]["asset_no"].value(), "")
 
     def test_non_manager_cannot_approve_and_approved_cannot_be_approved_twice(self):
         item = self._registration()
@@ -270,18 +398,27 @@ class AssetRegistrationTests(OpenPanelsTestCase):
 
     def test_bulk_approve_collects_numbers_and_creates_all_assets(self):
         first = self._registration()
+        first.quantity = 2
+        first.save()
         second = self._registration(case_no="260821002")
         url = reverse("registration_bulk_approve")
         prepare = self._client(self.manager).post(url, {"registration_ids": [first.pk, second.pk]})
         self.assertEqual(prepare.status_code, 200)
         self.assertContains(prepare, "批量核准資產登記")
         self.assertContains(prepare, first.case_no)
-        commit = self._client(self.manager).post(url, {
+        self.assertEqual(prepare.context["formset"][0]["asset_no"].value(), "PCC-20A03-26001\nPCC-20A03-26002")
+        self.assertEqual(prepare.context["formset"][1]["asset_no"].value(), "PCC-20A03-26003")
+        data = {
             "commit": "1", "form-TOTAL_FORMS": "2", "form-INITIAL_FORMS": "2",
             "form-MIN_NUM_FORMS": "1", "form-MAX_NUM_FORMS": "1000",
-            "form-0-registration_id": first.pk, "form-0-asset_no": "BULK-001",
-            "form-1-registration_id": second.pk, "form-1-asset_no": "BULK-002",
-        })
+            "form-0-registration_id": first.pk, "form-0-asset_no": "BULK-001\nBULK-003",
+            "form-1-registration_id": second.pk, "form-1-asset_no": "BULK-002\nBULK-004",
+        }
+        rejected = self._client(self.manager).post(url, data)
+        self.assertContains(rejected, "財產數量為 1 件，已填寫 2 組財產編號。", status_code=422)
+        self.assertFalse(Asset.objects.exists())
+        data["form-1-asset_no"] = "BULK-002"
+        commit = self._client(self.manager).post(url, data)
         self.assertRedirects(commit, reverse("registration_list"))
         first.refresh_from_db(); second.refresh_from_db()
         self.assertEqual(first.status, AssetRegistration.Status.APPROVED)
@@ -291,6 +428,10 @@ class AssetRegistrationTests(OpenPanelsTestCase):
         self.assertEqual(str(first.asset.total), "21000.00")
         self.assertEqual(str(second.asset.total), "21000.00")
         self.assertEqual({first.asset.asset_no, second.asset.asset_no}, {"BULK-001", "BULK-002"})
+        self.assertEqual(
+            set(first.created_assets.values_list("asset_no", "quantity")),
+            {("BULK-001", 1), ("BULK-003", 1)},
+        )
 
     def test_bulk_approve_rejects_duplicate_numbers_without_partial_creation(self):
         first = self._registration()
@@ -318,7 +459,7 @@ class AssetRegistrationTests(OpenPanelsTestCase):
 
 class DatabaseMonitorTests(OpenPanelsTestCase):
     def setUp(self):
-        self.management = Department.objects.create(name="管理與事業發展部")
+        self.management = Department.objects.get(name="管理與事業發展部")
         self.it = Department.objects.create(name="資訊部")
         self.manager = User.objects.create_user("monitor_manager", password="x")
         self.staff = User.objects.create_user("monitor_staff", password="x")

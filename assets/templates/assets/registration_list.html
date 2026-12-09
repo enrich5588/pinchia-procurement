@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static asset_display %}
 {% block title %}資產登記｜品嘉建設集團{% endblock %}
 {% block extra_head %}
-  <script src="{% static 'assets/asset-form.js' %}" defer></script>
+  {% include "assets/_asset_form_script.html" %}
   <script src="{% static 'assets/asset-modal.js' %}" defer></script>
   <script src="{% static 'assets/registration.js' %}" defer></script>
 {% endblock %}
@@ -58,7 +58,7 @@
           {% if can_manage %}<td class="table-check mobile-hide">{% if item.status == "pending" and not item.target_asset_id %}<input type="checkbox" name="registration_ids" value="{{ item.pk }}" form="asset-registration-bulk-form" data-bulk-checkbox aria-label="選取案件 {{ item.case_no }}">{% else %}—{% endif %}</td>{% endif %}
           <td data-label="案件編號" class="title-cell"><code>{{ item.case_no }}</code><span class="mobile-only"><span class="badge status-{{ item.status }}">{{ item.get_status_display }}</span></span></td>
           <td class="primary-cell"><strong>{{ item.name }}</strong><span class="sub">{{ item.get_company_display }}{% if item.target_asset_id %} · 財產異動{% else %} · 新增登記{% endif %}</span>{% if item.target_asset_id %}<span class="badge">財產異動</span>{% endif %}</td>
-          <td data-label="所屬部門／保管人員">{{ item.department.name }}<span class="sub">{% if item.custodian %}{{ item.custodian.username }}{% else %}部門資產{% endif %}</span></td>
+          <td data-label="所屬部門／保管人員">{{ item.department.name }}<span class="sub custodian-info">{% if item.custodian %}{{ item.custodian|custodian_display }}{% else %}部門資產{% endif %}</span></td>
           <td data-label="合計"><strong>{{ item.total|floatformat:2 }}</strong></td>
           <td data-label="採購日期">{{ item.purchase_date|date:"Y/m/d" }}</td>
           <td data-label="狀態" class="mobile-hide"><span class="badge status-{{ item.status }}">{{ item.get_status_display }}</span></td>

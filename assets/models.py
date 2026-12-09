@@ -67,6 +67,10 @@ class Asset(AuditedModel):
         "使用年限（年）", null=True, blank=True
     )
     notes = models.TextField("備註（保固期限等）", blank=True)
+    source_registration = models.ForeignKey(
+        "AssetRegistration", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="created_assets", verbose_name="來源登記", editable=False,
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -239,6 +243,11 @@ class AssetRegistrationDailySequence(models.Model):
         verbose_name_plural = "資產登記每日流水號"
 
 
+class AssetNumberSequence(models.Model):
+    prefix = models.CharField(max_length=12, primary_key=True)
+    last_sequence = models.PositiveSmallIntegerField()
+
+
 class AssetRegistration(AuditedModel):
     Status = AssetRegistrationStatus
     Company = AssetCompany
@@ -265,7 +274,7 @@ class AssetRegistration(AuditedModel):
         validators=[MinValueValidator(Decimal("0"))],
     )
     total = models.DecimalField(
-        "合計", max_digits=13, decimal_places=2, default=0, editable=False
+        "合計", max_digits=22, decimal_places=2, default=0, editable=False
     )
     department = models.ForeignKey(
         Department, on_delete=models.PROTECT, related_name="asset_registrations",
@@ -330,7 +339,10 @@ class AssetRegistration(AuditedModel):
         return f"{self.case_no} {self.name}"
 
     def save(self, *args, **kwargs):
-        self.total = calculate_asset_total(self.unit_price, self.business_tax)
+        self.total = calculate_asset_total(self.unit_price, self.business_tax) * self.quantity
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None and {"unit_price", "business_tax", "quantity"}.intersection(update_fields):
+            kwargs["update_fields"] = {*update_fields, "total"}
         super().save(*args, **kwargs)
 
     def clean(self):

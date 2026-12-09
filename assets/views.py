@@ -1,25 +1,28 @@
 from datetime import date, datetime, timedelta
+from sqlite3 import SQLITE_BUSY, SQLITE_LOCKED
 
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import IntegrityError, connection, transaction
+from django.db import IntegrityError, OperationalError, connection, transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from organization.gate import feature_required
 from organization.models import Department, user_department
 from project_options.assets import (
+    ASSET_CATEGORY_NAMES,
     DATABASE_MONITOR_DEFAULT_REFRESH,
     DATABASE_MONITOR_REFRESH_OPTIONS,
 )
 
+from .display import custodian_label
 from .forms import (
     AssetLedgerUploadForm,
     AssetBulkApprovalFormSet,
@@ -27,7 +30,9 @@ from .forms import (
     AssetImportPreviewFormSet,
     AssetForm,
     AssetRegistrationForm,
+    AssetRegistrationUploadForm,
     RegistrationImportPreviewFormSet,
+    asset_number_count_error,
 )
 from .excel_templates import build_asset_import_template, build_registration_import_template
 from .importers import (
@@ -43,9 +48,13 @@ from .storage import private_image_response
 from organization.permissions import has_permission
 from .services import (
     apply_registration_image_changes,
+    asset_number_prefix,
+    close_registration,
+    create_registered_assets,
     next_registration_case_no,
     save_asset_form,
     save_registration_images,
+    suggest_asset_numbers,
 )
 
 
@@ -82,9 +91,18 @@ def asset_list(request):
 
     summary = assets.aggregate(
         total=Count("pk"),
-        it_equipment=Count("pk", filter=Q(category=Asset.Category.IT_EQUIPMENT)),
-        furniture=Count("pk", filter=Q(category=Asset.Category.FURNITURE)),
-        other=Count("pk", filter=Q(category=Asset.Category.OTHER)),
+        it_equipment=Count("pk", filter=Q(category__in=[
+            Asset.Category.IT_EQUIPMENT,
+            *(name for code, name in ASSET_CATEGORY_NAMES.items() if code.startswith("A")),
+        ])),
+        furniture=Count("pk", filter=Q(category__in=[
+            Asset.Category.FURNITURE,
+            *(name for code, name in ASSET_CATEGORY_NAMES.items() if code.startswith("D")),
+        ])),
+        other=Count("pk", filter=Q(category__in=[
+            Asset.Category.OTHER,
+            *(name for code, name in ASSET_CATEGORY_NAMES.items() if not code.startswith(("A", "D"))),
+        ])),
         pinjia_development=Count(
             "pk", filter=Q(company=Asset.Company.PINJIA_DEVELOPMENT)
         ),
@@ -113,7 +131,7 @@ def asset_detail(request, pk):
     can_request_revision = False
     if not can_manage_assets(request.user):
         has_approved_registration = AssetRegistration.objects.filter(
-            Q(asset=asset) | Q(target_asset=asset),
+            Q(asset=asset) | Q(target_asset=asset) | Q(pk=asset.source_registration_id),
             applicant=request.user,
             status=AssetRegistration.Status.APPROVED,
         ).exists()
@@ -285,17 +303,11 @@ def registration_bulk_upload(request):
     if can_manage_registrations(request.user) or department is None:
         raise PermissionDenied("只有已設定部門的申請人可批量送出資產登記。")
 
-    form = AssetBulkUploadForm(request.POST or None, request.FILES or None)
+    form = AssetRegistrationUploadForm(request.POST or None, request.FILES or None)
     import_errors = []
     if request.method == "POST" and form.is_valid():
         try:
-            preview = prepare_registration_workbook(
-                form.cleaned_data["excel_file"],
-                fallback_department=(
-                    form.cleaned_data["fallback_department"]
-                    if form.cleaned_data.get("testing_compatibility") else None
-                ),
-            )
+            preview = prepare_registration_workbook(form.cleaned_data["excel_file"], department=department)
         except AssetWorkbookError as exc:
             import_errors = exc.errors
         else:
@@ -307,7 +319,6 @@ def registration_bulk_upload(request):
                 batch = AssetImportBatch(
                     import_type=AssetImportBatch.ImportType.REGISTRATION,
                     source_filename=upload.name,
-                    testing_compatibility=form.cleaned_data.get("testing_compatibility", False),
                     rows=preview.rows,
                     skipped=preview.skipped,
                     created_by=request.user,
@@ -369,7 +380,7 @@ def registration_bulk_upload_preview(request, pk):
         return redirect("registration_bulk_upload")
 
     formset = RegistrationImportPreviewFormSet(
-        request.POST or None, initial=initial, prefix="rows"
+        request.POST or None, initial=initial, prefix="rows", form_kwargs={"department": department},
     )
     if request.method == "POST" and formset.is_valid():
         try:
@@ -406,11 +417,20 @@ def asset_edit(request, pk):
     asset = get_object_or_404(Asset, pk=pk)
     form = AssetForm(request.POST or None, request.FILES or None, instance=asset)
     if request.method == "POST" and form.is_valid():
-        asset = save_asset_form(form, request.user)
-        messages.success(request, f"已更新財產：{asset.asset_no} {asset.name}")
-        if _is_modal_request(request):
-            return JsonResponse({"success": True, "redirect_url": reverse("asset_list")})
-        return redirect("asset_list")
+        try:
+            asset = save_asset_form(form, request.user)
+        except IntegrityError:
+            number = form.cleaned_data["asset_no"]
+            if not Asset.objects.filter(asset_no__iexact=number).exclude(pk=pk).exists():
+                raise
+            form.add_error("asset_no", "財產編號已存在，請使用其他編號。")
+        except OperationalError as exc:
+            if not _is_database_busy(exc):
+                raise
+            form.add_error(None, "目前有其他財產資料正在儲存，請再次送出。")
+        else:
+            messages.success(request, f"已更新財產：{asset.asset_no} {asset.name}")
+            return _modal_success_or_redirect(request, "asset_list")
 
     return _render_asset_form(
         request,
@@ -424,7 +444,7 @@ def asset_edit(request, pk):
 @login_required
 @feature_required
 def asset_number_check(request):
-    if not can_manage_assets(request.user):
+    if not (can_manage_assets(request.user) or can_manage_registrations(request.user)):
         raise PermissionDenied("只有具備處理權限的人員可查詢財產編號。")
 
     asset_no = request.GET.get("asset_no", "").strip().upper()
@@ -436,6 +456,26 @@ def asset_number_check(request):
         "exists": exists,
         "available": bool(asset_no) and not exists,
     })
+
+
+@login_required
+@feature_required
+@require_GET
+def registration_asset_number(request):
+    if not can_manage_registrations(request.user):
+        raise PermissionDenied("只有具備處理權限的人員可取得建議編號。")
+
+    try:
+        department_id = int(request.GET.get("department", ""))
+        purchase_date = date.fromisoformat(request.GET.get("purchase_date", ""))
+        quantity = int(request.GET.get("quantity", "1"))
+    except ValueError:
+        return JsonResponse({"asset_no": "", "asset_numbers": []})
+    department = Department.objects.filter(pk=department_id).first()
+    source = (request.GET.get("company"), department, request.GET.get("category"), purchase_date)
+    numbers = suggest_asset_numbers(*source, count=quantity)
+    _, warning = asset_number_prefix(*source)
+    return JsonResponse({"asset_no": next(iter(numbers), ""), "asset_numbers": numbers, "warning": warning})
 
 
 @login_required
@@ -526,20 +566,17 @@ def registration_create(request):
 @login_required
 @feature_required
 def registration_custodians(request):
-    department_id = request.GET.get("department", "")
-    if not department_id.isdigit():
+    department = user_department(request.user)
+    if department is None or request.GET.get("department", str(department.pk)) != str(department.pk):
         return JsonResponse({"custodians": []})
     users = get_user_model().objects.filter(
-        profile__department_id=department_id
+        profile__department=department
     ).order_by("username")
     return JsonResponse({
         "custodians": [
             {
                 "id": user.pk,
-                "label": (
-                    f"{user.username}（{user.get_full_name()}）"
-                    if user.get_full_name() else user.username
-                ),
+                "label": custodian_label(user),
             }
             for user in users
         ]
@@ -560,6 +597,8 @@ def registration_revise(request, pk):
         raise PermissionDenied("只有已核准並建立財產的案件可以提出修改。")
     if source.applicant_id != request.user.pk and target_asset.custodian_id != request.user.pk:
         raise PermissionDenied("只有原申請人或目前保管人員可以修改此財產。")
+    if source.created_assets.exclude(pk=target_asset.pk).exists():
+        return redirect("registration_detail", pk=source.pk)
     return _handle_asset_revision(request, target_asset)
 
 
@@ -572,7 +611,7 @@ def asset_revise(request, pk):
         raise PermissionDenied("案件處理人員請直接編輯財產清冊。")
     target_asset = get_object_or_404(_visible_assets(request.user), pk=pk)
     is_original_applicant = AssetRegistration.objects.filter(
-        Q(asset=target_asset) | Q(target_asset=target_asset),
+        Q(asset=target_asset) | Q(target_asset=target_asset) | Q(pk=target_asset.source_registration_id),
         applicant=request.user,
         status=AssetRegistration.Status.APPROVED,
     ).exists()
@@ -658,9 +697,13 @@ def registration_edit(request, pk):
     if can_manage_registrations(request.user):
         raise PermissionDenied("案件處理人員不可修改員工的資產登記申請。")
     department = user_department(request.user)
+    if department is None:
+        raise PermissionDenied("帳號尚未設定所屬部門，無法修改資產登記。")
     registration = get_object_or_404(
         AssetRegistration, pk=pk, applicant=request.user
     )
+    if registration.target_asset_id and registration.target_asset.department_id != department.pk:
+        raise PermissionDenied("您目前的所屬部門無法修改此財產。")
     editable_statuses = {
         AssetRegistration.Status.PENDING, AssetRegistration.Status.RETURNED
     }
@@ -720,7 +763,16 @@ def registration_detail(request, pk):
         raise PermissionDenied("您無權查看此資產登記申請。")
     template = "assets/_registration_detail.html" if _is_modal_request(request) else "assets/registration_detail.html"
     return render(request, template, {
-        "registration": registration, "is_modal": _is_modal_request(request)
+        "registration": registration, "is_modal": _is_modal_request(request),
+        "registered_assets": Asset.objects.filter(
+            Q(source_registration=registration) | Q(pk=registration.asset_id)
+        ).order_by("pk"),
+        "viewer_department_id": getattr(user_department(request.user), "pk", None),
+        "can_revise_registered_assets": (
+            registration.applicant_id == request.user.pk
+            and not can_manage_assets(request.user)
+            and not can_manage_registrations(request.user)
+        ),
     })
 
 
@@ -771,6 +823,8 @@ def registration_approve(request, pk):
     if not can_manage_registrations(request.user):
         raise PermissionDenied("只有具備處理權限的人員可核准申請。")
     registration = get_object_or_404(AssetRegistration, pk=pk)
+    if request.method == "GET" and registration.status != AssetRegistration.Status.PENDING:
+        raise PermissionDenied("只有申請中的案件可以核准。")
     initial = {
         "name": registration.name,
         "company": registration.company,
@@ -791,50 +845,68 @@ def registration_approve(request, pk):
     target_asset = registration.target_asset
     form = AssetForm(
         request.POST or None, request.FILES or None,
-        instance=target_asset, initial=initial,
+        instance=target_asset, initial=initial, suggest_number=target_asset is None,
+        lock_asset_number=target_asset is not None, registration_total=True,
     )
     form.registration_images = registration.images.all()
     form.requested_image_removals = registration.asset_images_to_remove.all()
+    submit_label = "套用變更並核准" if target_asset else "建立公司資產並核准"
     if request.method == "POST" and form.is_valid():
-        with transaction.atomic():
-            locked = get_object_or_404(
-                AssetRegistration.objects.select_for_update(), pk=pk
-            )
-            if locked.status != AssetRegistration.Status.PENDING:
-                form.add_error(None, "案件狀態已變更，無法核准。")
-                return _render_asset_form(
-                    request, form, title=f"核准申請 {locked.case_no}",
-                    submit_label="建立公司資產並核准", status=409,
+        try:
+            with transaction.atomic():
+                locked = get_object_or_404(
+                    AssetRegistration.objects.select_for_update(), pk=pk
                 )
-            if locked.target_asset_id:
-                asset = get_object_or_404(
-                    Asset.objects.select_for_update(), pk=locked.target_asset_id
-                )
-                for field_name in AssetForm.Meta.fields:
-                    if field_name not in {"asset_no", "total"}:
-                        setattr(asset, field_name, form.cleaned_data[field_name])
-                form.instance = asset
+                if locked.status != AssetRegistration.Status.PENDING:
+                    form.add_error(None, "案件狀態已變更，無法核准。")
+                    return _render_asset_form(
+                        request, form, title=f"核准申請 {locked.case_no}",
+                        submit_label=submit_label, status=409,
+                    )
+                if locked.target_asset_id:
+                    asset = get_object_or_404(
+                        Asset.objects.select_for_update(), pk=locked.target_asset_id
+                    )
+                    for field_name in AssetForm.Meta.fields:
+                        if field_name != "asset_no":
+                            setattr(asset, field_name, form.cleaned_data[field_name])
+                    form.instance = asset
+                    save_asset_form(form, request.user)
+                    apply_registration_image_changes(locked, asset)
+                    close_registration(locked, request.user)
+                else:
+                    asset_data = {
+                        field: form.cleaned_data[field]
+                        for field in AssetForm.Meta.fields if field not in {"asset_no", "quantity"}
+                    }
+                    assets = create_registered_assets(
+                        locked, asset_data, form.cleaned_data["asset_numbers"],
+                        request.user, form.cleaned_data["images"],
+                    )
+        except (IntegrityError, OperationalError, ValidationError) as exc:
+            if isinstance(exc, IntegrityError):
+                if target_asset:
+                    raise
+                form.add_error(None, "有財產編號已被使用，請重新產生編號或手動修改。")
+            elif isinstance(exc, ValidationError):
+                form.add_error(None, exc.messages)
+            elif _is_database_busy(exc):
+                form.add_error(None, "目前有其他財產資料正在儲存，請再次送出。")
             else:
-                asset = None
-            asset = save_asset_form(form, request.user)
-            apply_registration_image_changes(locked, asset)
-            locked.status = AssetRegistration.Status.APPROVED
-            locked.closed_at = timezone.now()
-            locked.approved_by = request.user
-            update_fields = ["status", "closed_at", "approved_by", "modified_at"]
-            if not locked.target_asset_id:
-                locked.asset = asset
-                update_fields.append("asset")
-            locked.save(update_fields=update_fields)
-        action = "更新財產" if locked.target_asset_id else "建立財產"
-        messages.success(request, f"申請 {locked.case_no} 已核准並{action} {asset.asset_no}。")
+                raise
+            return _render_asset_form(
+                request, form, title=f"核准申請 {registration.case_no}",
+                submit_label=submit_label, status=409,
+            )
+        if locked.target_asset_id:
+            messages.success(request, f"申請 {locked.case_no} 已核准並更新財產 {asset.asset_no}。")
+        else:
+            messages.success(request, f"申請 {locked.case_no} 已核准並建立 {len(assets)} 件財產。")
         return _modal_success_or_redirect(request, "registration_list")
 
-    if request.method == "GET" and registration.status != AssetRegistration.Status.PENDING:
-        raise PermissionDenied("只有申請中的案件可以核准。")
     return _render_asset_form(
         request, form, title=f"核准申請 {registration.case_no}",
-        submit_label="套用變更並核准" if target_asset else "建立公司資產並核准",
+        submit_label=submit_label,
         status=422 if request.method == "POST" and _is_modal_request(request) else 200,
     )
 
@@ -888,70 +960,80 @@ def registration_bulk_approve(request):
         if any(item.target_asset_id for item in registrations):
             messages.error(request, "財產異動案件須逐筆檢視後核准。")
             return redirect("registration_list")
-        formset = AssetBulkApprovalFormSet(initial=[
-            {"registration_id": item.pk, "asset_no": ""} for item in registrations
-        ])
+        sequences = {}
+        initial = []
+        for item in registrations:
+            numbers = suggest_asset_numbers(
+                item.company, item.department, item.category, item.purchase_date,
+                count=item.quantity, sequences=sequences,
+            )
+            initial.append({
+                "registration_id": item.pk,
+                "asset_no": "\n".join(numbers),
+            })
+        formset = AssetBulkApprovalFormSet(initial=initial)
         return _render_bulk_asset_approval(request, formset, registrations)
 
     formset = AssetBulkApprovalFormSet(request.POST)
-    registration_ids = []
-    if formset.is_valid():
-        registration_ids = [form.cleaned_data["registration_id"] for form in formset]
-        if len(registration_ids) != len(set(registration_ids)):
-            formset._non_form_errors = formset.error_class(
-                ["同一筆資產登記申請不可重複送出。"]
-            )
+    valid = formset.is_valid()
+    registration_ids = [
+        row.cleaned_data["registration_id"]
+        for row in formset if "registration_id" in row.cleaned_data
+    ]
+    if valid and len(registration_ids) != len(set(registration_ids)):
+        formset.non_form_errors().append("同一筆資產登記申請不可重複送出。")
+        valid = False
     registrations = list(
         AssetRegistration.objects.select_related("department", "custodian", "target_asset")
         .filter(pk__in=registration_ids).order_by("applied_at", "pk")
     ) if registration_ids else []
-    if formset.is_valid() and len(registrations) == len(registration_ids):
+    if valid and len(registrations) == len(registration_ids):
         if any(item.target_asset_id for item in registrations):
             messages.error(request, "財產異動案件須逐筆檢視後核准。")
             return redirect("registration_list")
-        registration_map = {item.pk: item for item in registrations}
+        asset_count = 0
         try:
             with transaction.atomic():
                 locked = list(
                     AssetRegistration.objects.select_for_update()
-                    .select_related("department", "custodian")
-                    .filter(pk__in=registration_ids)
+                    .filter(pk__in=registration_ids).order_by("pk")
                 )
                 if len(locked) != len(registration_ids) or any(
-                    item.status != AssetRegistration.Status.PENDING for item in locked
+                    item.status != AssetRegistration.Status.PENDING or item.target_asset_id for item in locked
                 ):
                     messages.error(request, "部分案件狀態已變更，本次批量核准已全部取消。")
                     return redirect("registration_list")
                 locked_map = {item.pk: item for item in locked}
                 for row_form in formset:
-                    item = locked_map[row_form.cleaned_data["registration_id"]]
-                    asset = Asset(
-                        asset_no=row_form.cleaned_data["asset_no"], name=item.name,
-                        company=item.company, category=item.category, brand=item.brand,
-                        specification=item.specification, accessories=item.accessories,
-                        quantity=item.quantity, unit_price=item.unit_price,
-                        business_tax=item.business_tax,
-                        department=item.department, custodian=item.custodian,
-                        purchase_date=item.purchase_date,
-                        useful_life_years=item.useful_life_years, notes=item.notes,
-                        created_by=request.user, updated_by=request.user,
-                    )
-                    asset.full_clean()
-                    asset.save()
-                    item.images.update(asset=asset)
-                    item.status = AssetRegistration.Status.APPROVED
-                    item.closed_at = timezone.now()
-                    item.approved_by = request.user
-                    item.asset = asset
-                    item.save(update_fields=[
-                        "status", "closed_at", "approved_by", "asset", "modified_at"
-                    ])
-        except (IntegrityError, ValidationError):
-            messages.error(request, "批量建檔資料驗證失敗，本次核准已全部取消。")
-            return redirect("registration_list")
-        messages.success(request, f"已批量核准並建立 {len(registration_ids)} 筆公司財產。")
+                    data = row_form.cleaned_data
+                    item = locked_map[data["registration_id"]]
+                    count = len(data["asset_no"])
+                    if count != item.quantity:
+                        row_form.add_error("asset_no", asset_number_count_error(count, item.quantity))
+                if any(formset.errors):
+                    return _render_bulk_asset_approval(request, formset, registrations, status=422)
+                for row_form in formset:
+                    data = row_form.cleaned_data
+                    item = locked_map[data["registration_id"]]
+                    numbers = data["asset_no"]
+                    asset_data = {
+                        field: getattr(item, field)
+                        for field in AssetForm.Meta.fields if field not in {"asset_no", "quantity"}
+                    }
+                    asset_count += len(create_registered_assets(item, asset_data, numbers, request.user))
+        except (IntegrityError, ValidationError, OperationalError) as exc:
+            if isinstance(exc, OperationalError) and not _is_database_busy(exc):
+                raise
+            error = (
+                "目前有其他財產資料正在儲存，請再次送出。"
+                if isinstance(exc, OperationalError)
+                else "批量建檔失敗，請確認財產編號仍可使用及申請資料正確。"
+            )
+            formset.non_form_errors().extend(exc.messages if isinstance(exc, ValidationError) else [error])
+            return _render_bulk_asset_approval(request, formset, registrations, status=409)
+        messages.success(request, f"已核准 {len(registration_ids)} 筆申請並建立 {asset_count} 件公司財產。")
         return redirect("registration_list")
-    if registration_ids and len(registrations) != len(registration_ids):
+    if valid and len(registrations) != len(registration_ids):
         messages.error(request, "部分案件不存在或狀態已變更，請重新勾選。")
         return redirect("registration_list")
     return _render_bulk_asset_approval(request, formset, registrations, status=422)
@@ -1103,6 +1185,12 @@ def _selected_ids(raw_ids):
     return list(dict.fromkeys(int(value) for value in raw_ids if value.isdigit()))
 
 
+def _is_database_busy(exc):
+    # SQLite extended result codes store the primary result code in the low byte.
+    code = getattr(exc.__cause__, "sqlite_errorcode", 0)
+    return (code & 0xFF) in (SQLITE_BUSY, SQLITE_LOCKED)
+
+
 def _render_bulk_asset_approval(request, formset, registrations, status=200):
     registration_map = {item.pk: item for item in registrations}
     rows = []
@@ -1112,7 +1200,12 @@ def _render_bulk_asset_approval(request, formset, registrations, status=200):
             registration = registration_map.get(int(raw_id))
         except (TypeError, ValueError):
             registration = None
-        rows.append((row_form, registration))
+        warning = ""
+        if registration:
+            _, warning = asset_number_prefix(
+                registration.company, registration.department, registration.category, registration.purchase_date
+            )
+        rows.append((row_form, registration, warning))
     return render(request, "assets/registration_bulk_approve.html", {
         "formset": formset, "rows": rows,
     }, status=status)
@@ -1163,7 +1256,6 @@ def _render_asset_form(request, form, *, title, submit_label, status):
         "form_title": title,
         "submit_label": submit_label,
         "form_action": request.path,
-        "is_edit": bool(form.instance.pk),
         "is_modal": _is_modal_request(request),
     }
     template = (

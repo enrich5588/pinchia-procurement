@@ -18,6 +18,7 @@ urlpatterns = [
     path("registrations/bulk-upload/template/", views.registration_bulk_upload_template, name="registration_bulk_upload_template"),
     path("registrations/bulk-upload/<int:pk>/preview/", views.registration_bulk_upload_preview, name="registration_bulk_upload_preview"),
     path("registrations/custodians/", views.registration_custodians, name="registration_custodians"),
+    path("registrations/suggest-asset-number/", views.registration_asset_number, name="registration_asset_number"),
     path("registrations/bulk-return/", views.registration_bulk_return, name="registration_bulk_return"),
     path("registrations/bulk-approve/", views.registration_bulk_approve, name="registration_bulk_approve"),
     path("registrations/<int:pk>/", views.registration_detail, name="registration_detail"),

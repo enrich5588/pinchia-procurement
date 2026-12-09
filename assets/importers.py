@@ -399,10 +399,8 @@ def prepare_asset_workbook(upload, *, fallback_department=None):
         upload.seek(0)
 
 
-def prepare_registration_workbook(upload, *, fallback_department=None):
+def prepare_registration_workbook(upload, *, department):
     """Parse registration rows without requiring or reading a property number."""
-    if fallback_department is not None and not settings.DEBUG:
-        raise AssetWorkbookError(["正式環境不支援測試相容模式。"])
     upload.seek(0)
     try:
         workbook = load_workbook(upload, data_only=True, read_only=True)
@@ -423,11 +421,8 @@ def prepare_registration_workbook(upload, *, fallback_department=None):
             raise AssetWorkbookError(["單次最多匯入 500 筆資產登記申請。"])
 
         image_paths = _cell_image_paths(upload, REGISTRATION_SHEET_NAME)
-        departments = _unique_lookup(Department.objects.all(), lambda item: [item.name])
         users = _unique_lookup(
-            get_user_model().objects.filter(profile__isnull=False).select_related(
-                "profile__department"
-            ),
+            get_user_model().objects.filter(profile__department=department),
             lambda item: [item.username, item.get_full_name(), item.first_name],
         )
 
@@ -472,15 +467,7 @@ def prepare_registration_workbook(upload, *, fallback_department=None):
                 )
                 continue
 
-            department = departments.get(_key(source_department))
-            used_fallback = bool(not department and fallback_department)
-            if used_fallback:
-                department = fallback_department
             custodian = users.get(_key(custodian_text))
-            unmatched_user = bool(not custodian)
-            if department and custodian and user_department(custodian) != department:
-                custodian = None
-                unmatched_user = True
 
             try:
                 parsed_date, year_only = _purchase_date(
@@ -495,9 +482,9 @@ def prepare_registration_workbook(upload, *, fallback_department=None):
                 _text(value(row_values, "型號")), _text(value(row_values, "規格")),
             ]))
             notes = []
-            if used_fallback:
+            if source_department and _key(source_department) != _key(department.name):
                 notes.append(f"Excel 原始部門：{source_department}")
-            if unmatched_user and fallback_department:
+            if custodian_text and custodian is None:
                 notes.append(f"Excel 原始使用者：{custodian_text}")
             coordinate = f"{get_column_letter(headers['圖檔'])}{row_number}"
             rows.append({
@@ -511,7 +498,7 @@ def prepare_registration_workbook(upload, *, fallback_department=None):
                 "quantity": _text(value(row_values, "數量")) or "1",
                 "unit_price": _text(value(row_values, "單價")) if "單價" in headers else "",
                 "business_tax": _text(value(row_values, "營業稅")) if "營業稅" in headers else "",
-                "department": department.pk if department else ("unknown:" + source_department if source_department else None),
+                "department": department.pk,
                 "custodian": custodian.pk if custodian else None,
                 "purchase_date": purchase_date,
                 "notes": "；".join(notes),

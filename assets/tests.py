@@ -15,7 +15,7 @@ class AssetAccessTests(OpenPanelsTestCase):
     def setUp(self):
         self.it = Department.objects.create(name="資訊部")
         self.business = Department.objects.create(name="都更事業部")
-        self.management = Department.objects.create(name="管理與事業發展部")
+        self.management = Department.objects.get(name="管理與事業發展部")
         self.it_user = self._user("it_user", self.it)
         self.business_user = self._user("business_user", self.business)
         self.manager = self._user("manager", self.management)
@@ -125,7 +125,7 @@ class AssetAccessTests(OpenPanelsTestCase):
 class AssetCreateTests(OpenPanelsTestCase):
     def setUp(self):
         self.it = Department.objects.create(name="資訊部")
-        self.management = Department.objects.create(name="管理與事業發展部")
+        self.management = Department.objects.get(name="管理與事業發展部")
         self.staff = self._user("staff", self.it)
         self.manager = self._user("manager", self.management)
 
@@ -144,7 +144,7 @@ class AssetCreateTests(OpenPanelsTestCase):
             "asset_no": "A-100",
             "name": "測試筆電",
             "company": Asset.Company.PINJIA_CONSTRUCTION,
-            "category": Asset.Category.IT_EQUIPMENT,
+            "category": "電腦設備-筆電",
             "brand": "ASUS",
             "specification": "ExampleBook 14",
             "accessories": "充電器、滑鼠",
@@ -183,9 +183,13 @@ class AssetCreateTests(OpenPanelsTestCase):
         self.assertEqual(str(asset.total), "31500.00")
         self.assertContains(response, '<td data-label="廠牌">ASUS</td>', html=True)
 
-    def test_category_is_manual_text_and_total_is_read_only(self):
+    def test_excel_category_and_department_options_and_read_only_total(self):
         form = AssetForm()
-        self.assertEqual(form.fields["category"].widget.input_type, "text")
+        choices = dict(form.fields["category"].choices)
+        self.assertEqual(choices["電腦設備-筆電"], "A03 電腦設備-筆電")
+        self.assertEqual(len(choices), 91)
+        self.assertNotIn("A11", choices.values())
+        self.assertEqual(form.fields["department"].queryset.first().name, "公用")
         self.assertTrue(form.fields["total"].disabled)
 
     def test_quantity_and_company_are_required(self):
@@ -324,7 +328,7 @@ class AssetCreateTests(OpenPanelsTestCase):
         self.assertContains(staff_response, "data-asset-modal")
         self.assertContains(manager_response, 'aria-label="查看 EDIT-001 待編輯資產"')
 
-    def test_edit_modal_locks_asset_number(self):
+    def test_edit_modal_allows_asset_number_changes(self):
         asset = Asset.objects.create(
             asset_no="EDIT-001",
             name="待編輯資產",
@@ -338,12 +342,12 @@ class AssetCreateTests(OpenPanelsTestCase):
             HTTP_X_REQUESTED_WITH="XMLHttpRequest",
         )
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "財產編號建立後不可修改")
         self.assertContains(response, 'name="asset_no"', html=False)
-        self.assertContains(response, "disabled", html=False)
+        self.assertFalse(response.context["form"].fields["asset_no"].disabled)
+        self.assertContains(response, 'data-current-asset-number="EDIT-001"')
         self.assertContains(response, 'value="2026-08-20"', html=False)
 
-    def test_edit_ignores_tampered_asset_number_and_updates_other_fields(self):
+    def test_edit_updates_asset_number_and_other_fields(self):
         asset = Asset.objects.create(
             asset_no="EDIT-001",
             name="原始名稱",
@@ -355,7 +359,7 @@ class AssetCreateTests(OpenPanelsTestCase):
         original_created_at = asset.created_at
         second_manager = self._user("manager2", self.management)
         data = self._valid_data()
-        data["asset_no"] = "TAMPERED"
+        data["asset_no"] = " edit-002 "
         data["name"] = "更新後名稱"
         response = self._client_for(second_manager).post(
             reverse("asset_edit", args=[asset.pk]),
@@ -364,7 +368,7 @@ class AssetCreateTests(OpenPanelsTestCase):
         )
         self.assertEqual(response.status_code, 200)
         asset.refresh_from_db()
-        self.assertEqual(asset.asset_no, "EDIT-001")
+        self.assertEqual(asset.asset_no, "EDIT-002")
         self.assertEqual(asset.name, "更新後名稱")
         self.assertEqual(asset.brand, "ASUS")
         self.assertEqual(asset.created_by, self.manager)

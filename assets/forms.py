@@ -1,15 +1,30 @@
 from django import forms
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.db.models import Case, When
 from django.forms import BaseFormSet, formset_factory
 
 from organization.models import Department, user_department
+from project_options.assets import ASSET_CATEGORY_NAMES, ASSET_DEPARTMENT_CODES
 
-from .models import Asset, AssetImage, AssetRegistration
+from .display import custodian_label
+from .models import Asset, AssetImage, AssetRegistration, calculate_asset_total
+from .services import asset_number_prefix, suggest_asset_numbers
 
 
 MAX_IMAGE_UPLOADS = 10
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
+ASSET_NUMBER_SOURCE_FIELDS = ("company", "department", "category", "purchase_date")
+REGISTRATION_TOTAL_HELP = "合計為（單價＋營業稅）× 數量，由系統自動計算。"
+
+
+def asset_category_field(current_category):
+    choices = [("", "請選擇財產類別")]
+    choices.extend((name, f"{code} {name}") for code, name in ASSET_CATEGORY_NAMES.items())
+    if current_category and current_category not in ASSET_CATEGORY_NAMES.values():
+        label = dict(Asset.Category.choices).get(current_category, current_category)
+        choices.append((current_category, f"{label}（原有類別）"))
+    return forms.ChoiceField(label="財產類別", choices=choices)
 
 
 class MultipleImageInput(forms.FileInput):
@@ -36,7 +51,44 @@ class MultipleImageField(forms.ImageField):
         return cleaned
 
 
+def asset_number_count_error(count, quantity):
+    return f"財產數量為 {quantity} 件，已填寫 {count} 組財產編號。每件財產需有一組編號。"
+
+
+class AssetNumberLinesField(forms.CharField):
+    def __init__(self):
+        super().__init__(
+            label="財產編號", required=False,
+            widget=forms.Textarea(attrs={"rows": 3, "data-asset-number-lines": ""}),
+            help_text="每行一組財產編號。",
+        )
+
+    def clean(self, value):
+        lines = super().clean(value).replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        numbers = [line.strip().upper() for line in lines if line.strip()]
+        if any(len(number) > 50 for number in numbers):
+            raise forms.ValidationError("每組財產編號最多 50 個字元。")
+        return numbers
+
+
+class CustodianSelect(forms.Select):
+    template_name = "assets/widgets/custodian_select.html"
+
+
+class CustodianChoiceField(forms.ModelChoiceField):
+    def __init__(self, *, empty_label="部門資產（共用資源）"):
+        super().__init__(
+            label="保管人員", queryset=get_user_model().objects.none(),
+            required=False, empty_label=empty_label,
+            widget=CustodianSelect(attrs={"class": "custodian-select"}),
+        )
+
+    def label_from_instance(self, user):
+        return custodian_label(user, rich=True)
+
+
 class AssetForm(forms.ModelForm):
+    custodian = CustodianChoiceField()
     total = forms.DecimalField(
         label="合計", required=False, disabled=True, decimal_places=2,
         widget=forms.NumberInput(attrs={"readonly": True, "data-asset-total": ""}),
@@ -71,7 +123,6 @@ class AssetForm(forms.ModelForm):
             "notes",
         ]
         widgets = {
-            "category": forms.TextInput(attrs={"placeholder": "請輸入財產類別"}),
             "accessories": forms.Textarea(attrs={"rows": 2}),
             "quantity": forms.NumberInput(attrs={"min": 1, "step": 1}),
             "unit_price": forms.NumberInput(attrs={
@@ -86,12 +137,36 @@ class AssetForm(forms.ModelForm):
             "notes": forms.Textarea(attrs={"rows": 4}),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, suggest_number=False, lock_asset_number=False, registration_total=False, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["category"] = asset_category_field(self.initial.get("category"))
         self.fields["department"].required = True
-        self.fields["total"].initial = (
-            self.instance.total if self.instance.pk else self.initial.get("total", 0)
+        self.fields["department"].queryset = Department.objects.order_by(
+            Case(
+                *(When(name=name, then=int(code)) for name, code in ASSET_DEPARTMENT_CODES.items()),
+                default=len(ASSET_DEPARTMENT_CODES),
+            ),
+            "name",
         )
+        self.suggest_number = suggest_number and not self.instance.pk
+        if self.suggest_number:
+            self.fields["asset_no"] = AssetNumberLinesField()
+            self.fields["asset_no"].help_text = "每行一組財產編號。系統會自動預填，可手動修改。"
+            if not self.is_bound:
+                source = [self.initial.get(field) for field in ASSET_NUMBER_SOURCE_FIELDS]
+                numbers = suggest_asset_numbers(
+                    *source, count=self.initial.get("quantity", 1),
+                )
+                _, self.number_suggestion_warning = asset_number_prefix(*source)
+                if not self.number_suggestion_warning and len(numbers) < self.initial.get("quantity", 1):
+                    self.number_suggestion_warning = "可用流水號不足，請手動補齊每件財產的編號。"
+                self.initial["asset_no"] = "\n".join(numbers)
+        self.registration_total = registration_total
+        total_field = self.fields["total"]
+        if registration_total:
+            total_field.widget.attrs["data-total-by-quantity"] = ""
+            total_field.help_text = REGISTRATION_TOTAL_HELP
+        total_field.initial = self.initial.get("total", self.instance.total)
         if self.instance.pk:
             self.fields["remove_images"].queryset = self.instance.images.all()
         else:
@@ -99,10 +174,10 @@ class AssetForm(forms.ModelForm):
         self.fields["custodian"].queryset = (
             get_user_model().objects.filter(profile__isnull=False).order_by("username")
         )
-        self.fields["custodian"].empty_label = "部門資產（共用資源）"
-        if self.instance.pk:
+        if lock_asset_number:
             self.fields["asset_no"].disabled = True
-            self.fields["asset_no"].help_text = "財產編號建立後不可修改。"
+        if self.instance.source_registration_id:
+            self.fields["quantity"].disabled = True
         self.order_fields([
             "asset_no", "name", "company", "category", "brand", "specification",
             "accessories", "quantity", "unit_price", "business_tax", "total",
@@ -111,7 +186,11 @@ class AssetForm(forms.ModelForm):
         ])
 
     def clean_asset_no(self):
+        if self.suggest_number:
+            return self.cleaned_data["asset_no"]
         asset_no = self.cleaned_data["asset_no"].strip().upper()
+        if not asset_no:
+            return asset_no
         duplicates = Asset.objects.filter(asset_no__iexact=asset_no)
         if self.instance.pk:
             duplicates = duplicates.exclude(pk=self.instance.pk)
@@ -119,12 +198,35 @@ class AssetForm(forms.ModelForm):
             raise forms.ValidationError("財產編號已存在，請使用其他編號。")
         return asset_no
 
+    def clean(self):
+        cleaned = super().clean()
+        if not self.suggest_number or "asset_no" not in cleaned:
+            return cleaned
+        numbers = cleaned["asset_no"]
+        cleaned["asset_no"] = next(iter(numbers), "")
+        quantity = cleaned.get("quantity")
+        if quantity is not None and len(numbers) != quantity:
+            self.add_error("asset_no", asset_number_count_error(len(numbers), quantity))
+            return cleaned
+        if len({number.casefold() for number in numbers}) != len(numbers):
+            self.add_error("asset_no", "同一申請的財產編號不可重複。")
+            return cleaned
+        existing = [number for number in numbers if Asset.objects.filter(asset_no__iexact=number).exists()]
+        if existing:
+            self.add_error("asset_no", f"下列財產編號已存在：{', '.join(existing)}")
+            return cleaned
+        cleaned["asset_numbers"] = numbers
+        return cleaned
+
 
 class AssetRegistrationForm(forms.ModelForm):
+    custodian = CustodianChoiceField()
     total = forms.DecimalField(
         label="合計", required=False, disabled=True, decimal_places=2,
-        widget=forms.NumberInput(attrs={"readonly": True, "data-asset-total": ""}),
-        help_text="由單價與營業稅自動加總，無法修改。",
+        widget=forms.NumberInput(attrs={
+            "readonly": True, "data-asset-total": "", "data-total-by-quantity": "",
+        }),
+        help_text=REGISTRATION_TOTAL_HELP,
     )
     images = MultipleImageField(
         label="上傳財產圖片", required=False,
@@ -148,7 +250,6 @@ class AssetRegistrationForm(forms.ModelForm):
             "purchase_date", "useful_life_years", "notes",
         ]
         widgets = {
-            "category": forms.TextInput(attrs={"placeholder": "請輸入財產類別"}),
             "accessories": forms.Textarea(attrs={"rows": 2}),
             "quantity": forms.NumberInput(attrs={"min": 1, "step": 1}),
             "unit_price": forms.NumberInput(attrs={
@@ -163,11 +264,14 @@ class AssetRegistrationForm(forms.ModelForm):
 
     def __init__(self, *args, department, target_asset=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["category"] = asset_category_field(self.initial.get("category"))
         self.fields["department"].required = True
-        self.fields["total"].initial = (
-            self.instance.total if self.instance.pk else self.initial.get("total", 0)
-        )
+        self.initial["total"] = calculate_asset_total(
+            self.initial.get("unit_price"), self.initial.get("business_tax")
+        ) * self.initial.get("quantity", 1)
         self.target_asset = target_asset or getattr(self.instance, "target_asset", None)
+        if self.target_asset and self.target_asset.source_registration_id:
+            self.fields["quantity"].disabled = True
         if self.instance.pk:
             self.fields["remove_images"].queryset = self.instance.images.all()
         else:
@@ -178,23 +282,14 @@ class AssetRegistrationForm(forms.ModelForm):
                 self.initial["asset_images_to_remove"] = self.instance.asset_images_to_remove.all()
         else:
             self.fields.pop("asset_images_to_remove")
-        self.fields["department"].queryset = Department.objects.order_by("name")
-        self.fields["department"].widget.attrs["data-registration-department"] = ""
-        if not self.instance.pk and "department" not in self.initial:
-            self.initial["department"] = department.pk
-        if self.is_bound:
-            selected_department_id = self.data.get(self.add_prefix("department"))
-        elif self.instance.pk:
-            selected_department_id = self.instance.department_id
-        else:
-            initial_department = self.initial.get("department", department.pk)
-            selected_department_id = getattr(initial_department, "pk", initial_department)
-        selected_department = Department.objects.filter(pk=selected_department_id).first()
+        self.initial["department"] = department.pk
+        department_field = self.fields["department"]
+        department_field.queryset = Department.objects.filter(pk=department.pk)
+        department_field.empty_label = None
+        department_field.disabled = True
         self.fields["custodian"].queryset = get_user_model().objects.filter(
-            profile__department=selected_department
+            profile__department=department
         ).order_by("username")
-        self.fields["custodian"].widget.attrs["data-registration-custodian"] = ""
-        self.fields["custodian"].empty_label = "部門資產（共用資源）"
         self.fields["custodian"].help_text = "共用資產未指定個人保管時，請選擇「部門資產」。"
         self.order_fields([
             "name", "company", "category", "brand", "specification", "accessories",
@@ -203,20 +298,17 @@ class AssetRegistrationForm(forms.ModelForm):
             "remove_images", "asset_images_to_remove",
         ])
 
-    def clean_custodian(self):
-        custodian = self.cleaned_data["custodian"]
-        department = self.cleaned_data.get("department")
-        if custodian and department and user_department(custodian) != department:
-            raise forms.ValidationError("保管人員必須屬於所選部門。")
-        return custodian
+    def clean_department(self):
+        department = self.cleaned_data["department"]
+        submitted = self.data.get(self.add_prefix("department"))
+        if submitted is not None and str(submitted) != str(department.pk):
+            raise forms.ValidationError("只能申請自己所屬部門的財產。")
+        return department
 
 
 class AssetBulkApprovalRowForm(forms.Form):
     registration_id = forms.IntegerField(widget=forms.HiddenInput)
-    asset_no = forms.CharField(label="財產編號", max_length=50)
-
-    def clean_asset_no(self):
-        return self.cleaned_data["asset_no"].strip().upper()
+    asset_no = AssetNumberLinesField()
 
 
 class BaseAssetBulkApprovalFormSet(BaseFormSet):
@@ -224,7 +316,10 @@ class BaseAssetBulkApprovalFormSet(BaseFormSet):
         super().clean()
         if any(self.errors):
             return
-        numbers = [form.cleaned_data["asset_no"] for form in self.forms]
+        numbers = [
+            number for form in self.forms
+            for number in form.cleaned_data["asset_no"]
+        ]
         normalized = [number.casefold() for number in numbers]
         if len(normalized) != len(set(normalized)):
             raise forms.ValidationError("批量核准中的財產編號不可重複。")
@@ -247,12 +342,33 @@ AssetBulkApprovalFormSet = formset_factory(
 )
 
 
-class AssetBulkUploadForm(forms.Form):
+class AssetWorkbookUploadForm(forms.Form):
     excel_file = forms.FileField(
         label="Excel 檔案",
         help_text="請上傳 .xlsx 檔案，檔案上限 150 MB。",
         widget=forms.FileInput(attrs={"accept": ".xlsx"}),
     )
+
+    def clean_excel_file(self):
+        upload = self.cleaned_data["excel_file"]
+        if not upload.name.lower().endswith(".xlsx"):
+            raise forms.ValidationError("僅支援 .xlsx 格式的 Excel 檔案。")
+        if upload.size > 150 * 1024 * 1024:
+            raise forms.ValidationError("Excel 檔案不可超過 150 MB。")
+        return upload
+
+
+class AssetRegistrationUploadForm(AssetWorkbookUploadForm):
+    def clean(self):
+        cleaned = super().clean()
+        if self.data.get("testing_compatibility") or self.data.get("fallback_department"):
+            if not settings.DEBUG:
+                raise forms.ValidationError("正式環境不支援測試相容模式，請使用正確的部門與人員資料。")
+            raise forms.ValidationError("資產登記須使用申請人所屬部門。")
+        return cleaned
+
+
+class AssetBulkUploadForm(AssetWorkbookUploadForm):
     testing_compatibility = forms.BooleanField(
         label="測試環境相容模式",
         required=False,
@@ -276,14 +392,6 @@ class AssetBulkUploadForm(forms.Form):
         else:
             self.fields.pop("testing_compatibility")
             self.fields.pop("fallback_department")
-
-    def clean_excel_file(self):
-        upload = self.cleaned_data["excel_file"]
-        if not upload.name.lower().endswith(".xlsx"):
-            raise forms.ValidationError("僅支援 .xlsx 格式的 Excel 檔案。")
-        if upload.size > 150 * 1024 * 1024:
-            raise forms.ValidationError("Excel 檔案不可超過 150 MB。")
-        return upload
 
     def clean(self):
         cleaned = super().clean()
@@ -328,10 +436,7 @@ class AssetImportPreviewRowForm(forms.Form):
     department = forms.ModelChoiceField(
         label="所屬部門", queryset=Department.objects.none(), required=False
     )
-    custodian = forms.ModelChoiceField(
-        label="保管人員", queryset=get_user_model().objects.none(), required=False,
-        empty_label="未指定",
-    )
+    custodian = CustodianChoiceField(empty_label="未指定")
     purchase_date = forms.DateField(
         label="採購日期", required=False,
         widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
@@ -425,23 +530,21 @@ class RegistrationImportPreviewRowForm(forms.Form):
         label="營業稅", min_value=0, max_digits=12, decimal_places=2, required=False
     )
     department = forms.ModelChoiceField(
-        label="所屬部門", queryset=Department.objects.none(), required=False
+        label="所屬部門", queryset=Department.objects.none(), disabled=True, empty_label=None,
     )
-    custodian = forms.ModelChoiceField(
-        label="保管人員", queryset=get_user_model().objects.none(), required=False,
-        empty_label="部門資產（共用資源）",
-    )
+    custodian = CustodianChoiceField()
     purchase_date = forms.DateField(
         label="採購日期", required=False,
         widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
     )
     notes = forms.CharField(label="備註", required=False, widget=forms.Textarea(attrs={"rows": 2}))
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, department, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["department"].queryset = Department.objects.order_by("name")
+        self.initial["department"] = department.pk
+        self.fields["department"].queryset = Department.objects.filter(pk=department.pk)
         self.fields["custodian"].queryset = (
-            get_user_model().objects.filter(profile__isnull=False).order_by("username")
+            get_user_model().objects.filter(profile__department=department).order_by("username")
         )
 
     def clean(self):
@@ -454,10 +557,6 @@ class RegistrationImportPreviewRowForm(forms.Form):
         ):
             if cleaned.get(field) in (None, ""):
                 self.add_error(field, "此欄位為必要欄位。")
-        custodian = cleaned.get("custodian")
-        department = cleaned.get("department")
-        if custodian and department and user_department(custodian) != department:
-            self.add_error("custodian", "保管人員必須屬於所選部門。")
         return cleaned
 
 

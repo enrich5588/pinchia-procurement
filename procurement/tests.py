@@ -72,7 +72,7 @@ class DepartmentManagerTests(OpenPanelsTestCase):
 
     def test_manager_assignment_requires_matching_department(self):
         info = Department.objects.create(name="資訊部")
-        management = Department.objects.create(name="管理與事業發展部")
+        management = Department.objects.get(name="管理與事業發展部")
         user = User.objects.create_user("wrong_manager", password="demo")
         UserProfile.objects.create(user=user, department=info)
 
