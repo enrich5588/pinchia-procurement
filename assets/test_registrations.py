@@ -170,7 +170,6 @@ class AssetRegistrationTests(OpenPanelsTestCase):
         for form_response in (
             staff.get(reverse("registration_create")),
             manager.get(approval_url),
-            manager.get(reverse("asset_create")),
         ):
             self.assertContains(form_response, label)
         options = staff.get(reverse("registration_custodians")).json()["custodians"]
@@ -184,6 +183,7 @@ class AssetRegistrationTests(OpenPanelsTestCase):
             reverse("registration_list"),
         )
         item.refresh_from_db()
+        self.assertContains(manager.get(reverse("asset_edit", args=[item.asset_id])), label)
         self.assertContains(
             manager.get(reverse("asset_detail", args=[item.asset_id])),
             f"<dt>保管人員</dt><dd>{label}</dd>", html=True,

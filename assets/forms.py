@@ -87,6 +87,17 @@ class CustodianChoiceField(forms.ModelChoiceField):
         return custodian_label(user, rich=True)
 
 
+def asset_custodian_choices(department):
+    department_id = getattr(department, "pk", department)
+    try:
+        department_id = int(department_id)
+    except (TypeError, ValueError):
+        return get_user_model().objects.none()
+    if not 0 < department_id < 2**63:
+        return get_user_model().objects.none()
+    return get_user_model().objects.filter(profile__department_id=department_id).order_by("username")
+
+
 class AssetForm(forms.ModelForm):
     custodian = CustodianChoiceField()
     total = forms.DecimalField(
@@ -171,9 +182,11 @@ class AssetForm(forms.ModelForm):
             self.fields["remove_images"].queryset = self.instance.images.all()
         else:
             self.fields.pop("remove_images")
-        self.fields["custodian"].queryset = (
-            get_user_model().objects.filter(profile__isnull=False).order_by("username")
+        department = (
+            self.data.get(self.add_prefix("department")) if self.is_bound else self.initial.get("department")
         )
+        self.fields["custodian"].queryset = asset_custodian_choices(department)
+        self.fields["custodian"].error_messages["invalid_choice"] = "保管人員必須屬於財產的所屬部門。"
         if lock_asset_number:
             self.fields["asset_no"].disabled = True
         if self.instance.source_registration_id:

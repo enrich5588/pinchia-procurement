@@ -255,6 +255,26 @@ class AssetCreateTests(OpenPanelsTestCase):
         self.assertContains(response, "保管人員必須屬於財產的所屬部門")
         self.assertFalse(Asset.objects.filter(asset_no="A-100").exists())
 
+    def test_custodian_choices_are_department_scoped_and_require_management_permission(self):
+        self.staff.first_name = "王小明"
+        self.staff.email = "tester@example.com"
+        self.staff.save(update_fields=["first_name", "email"])
+        url = reverse("asset_custodians")
+        manager = self._client_for(self.manager)
+        params = {"department": self.it.pk}
+        self.assertEqual(self._client_for(self.staff).get(url, params).status_code, 403)
+        self.assertEqual(manager.get(url, params).json(), {
+            "custodians": [{"id": self.staff.pk, "name": "王小明", "email": "tester@example.com"}],
+        })
+        self.assertEqual(manager.get(url, {"department": "invalid"}).json(), {"custodians": []})
+
+        data = self._valid_data()
+        data["name"] = ""
+        response = manager.post(reverse("asset_create"), data)
+        form = response.context["form"]
+        self.assertEqual(list(form.fields["custodian"].queryset), [self.staff])
+        self.assertEqual(str(form["custodian"].value()), str(self.staff.pk))
+
     def test_number_check_reports_duplicate_case_insensitively(self):
         Asset.objects.create(
             asset_no="ASSET-001",

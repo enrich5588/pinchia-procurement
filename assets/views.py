@@ -22,7 +22,7 @@ from project_options.assets import (
     DATABASE_MONITOR_REFRESH_OPTIONS,
 )
 
-from .display import custodian_label
+from .display import custodian_identity, custodian_label
 from .forms import (
     AssetLedgerUploadForm,
     AssetBulkApprovalFormSet,
@@ -33,6 +33,7 @@ from .forms import (
     AssetRegistrationUploadForm,
     RegistrationImportPreviewFormSet,
     asset_number_count_error,
+    asset_custodian_choices,
 )
 from .excel_templates import build_asset_import_template, build_registration_import_template
 from .importers import (
@@ -487,6 +488,21 @@ def asset_number_check(request):
         "exists": exists,
         "available": bool(asset_no) and not exists,
     })
+
+
+@login_required
+@require_GET
+def asset_custodians(request):
+    if not request.user.is_superuser and not settings.FEATURE_OPEN_TO_ALL:
+        raise PermissionDenied("功能尚未對全體同仁開放")
+    if not (can_manage_assets(request.user) or can_manage_registrations(request.user)):
+        raise PermissionDenied("只有具備處理權限的人員可查詢財產保管人員。")
+
+    custodians = []
+    for user in asset_custodian_choices(request.GET.get("department")):
+        name, email = custodian_identity(user)
+        custodians.append({"id": user.pk, "name": name, "email": email})
+    return JsonResponse({"custodians": custodians})
 
 
 @login_required

@@ -1,4 +1,89 @@
 (() => {
+  const bindCustodians = (form) => {
+    const group = form.querySelector("[data-asset-custodians-url]");
+    if (!group || group.dataset.bound) return;
+    group.dataset.bound = "true";
+    const department = form.elements.department;
+    const select = form.elements.custodian;
+    const searchGroup = group.querySelector("[data-custodian-search]");
+    const search = searchGroup.querySelector("input");
+    const status = group.querySelector("[data-custodian-status]");
+    const button = select.querySelector("button");
+    const sharedOption = select.options[0];
+    let choices = Array.from(select.options).slice(1);
+    let request;
+
+    const setStatus = (message, state = "") => {
+      status.textContent = message;
+      status.dataset.state = state;
+      status.hidden = !message;
+    };
+    const render = () => {
+      const selected = select.value;
+      const query = search.value.trim().normalize("NFKC").toLowerCase();
+      const matches = new Set(choices.filter((option) =>
+        option.textContent.normalize("NFKC").toLowerCase().includes(query)
+      ));
+      // Keep the current choice selected while searching for a replacement.
+      const options = choices.filter((option) => option.value === selected || matches.has(option));
+      select.replaceChildren(...(button ? [button] : []), sharedOption, ...options);
+      select.value = options.some((option) => option.value === selected) ? selected : "";
+      const message = query && !matches.size ? "找不到符合的人員。"
+        : department.value && !choices.length ? "此部門沒有可選的保管人員。" : "";
+      setStatus(message);
+    };
+    const load = async () => {
+      request?.abort();
+      search.value = "";
+      select.value = "";
+      choices = [];
+      render();
+      if (!department.value) {
+        search.disabled = true;
+        return;
+      }
+
+      search.disabled = true;
+      setStatus("正在載入部門人員…", "checking");
+      request = new AbortController();
+      const {signal} = request;
+      const url = new URL(group.dataset.assetCustodiansUrl, window.location.origin);
+      url.searchParams.set("department", department.value);
+      try {
+        const response = await fetch(url, {signal});
+        if (!response.ok) throw new Error("custodian lookup failed");
+        const {custodians} = await response.json();
+        if (signal.aborted) return;
+        choices = custodians.map(({name, email, id}) => {
+          const option = new Option(name, id);
+          if (email) {
+            const address = document.createElement("small");
+            address.className = "custodian-email";
+            address.textContent = `(${email})`;
+            option.append(address);
+          }
+          return option;
+        });
+        render();
+      } catch {
+        if (!signal.aborted) setStatus("無法載入部門人員，請重新選擇部門。", "error");
+      } finally {
+        if (!signal.aborted) search.disabled = false;
+      }
+    };
+    searchGroup.hidden = false;
+    search.disabled = !department.value;
+    search.addEventListener("input", render);
+    search.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        select.focus();
+      }
+    });
+    department.addEventListener("change", load);
+    render();
+  };
+
   const bindNumberLines = (input) => {
     if (input.dataset.numberLinesBound) return;
     input.dataset.numberLinesBound = "true";
@@ -68,6 +153,7 @@
   const bindAssetForm = (root = document) => {
     root.querySelectorAll("[data-asset-number-lines]").forEach(bindNumberLines);
     const assetForm = root.querySelector("[data-asset-form]");
+    if (assetForm) bindCustodians(assetForm);
     const unitPriceInput = assetForm?.querySelector("[data-asset-unit-price]");
     const businessTaxInput = assetForm?.querySelector("[data-asset-business-tax]");
     const totalInput = assetForm?.querySelector("[data-asset-total]");

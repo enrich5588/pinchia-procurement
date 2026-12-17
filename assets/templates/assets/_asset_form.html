@@ -27,7 +27,19 @@
     </section>
     <section class="panel">
       <div class="panel-head"><div><h2><span class="section-number">03</span>保管歸屬</h2></div></div>
-      <div class="panel-body"><div class="form-grid">{% for field in form %}{% if field.name == "department" or field.name == "custodian" or field.name == "purchase_date" or field.name == "useful_life_years" %}{% include "includes/model_field.html" %}{% endif %}{% endfor %}</div></div>
+      <div class="panel-body"><div class="form-grid">
+        {% include "includes/model_field.html" with field=form.department %}
+        <div class="field" data-asset-custodians-url="{% url 'asset_custodians' %}">
+          {% include "includes/model_field.html" with field=form.custodian %}
+          <div class="field" hidden data-custodian-search>
+            <label for="{{ form.custodian.id_for_label }}_search">搜尋保管人員</label>
+            <input type="search" id="{{ form.custodian.id_for_label }}_search" placeholder="輸入姓名或信箱" autocomplete="off">
+          </div>
+          <p class="number-status" role="status" data-custodian-status hidden></p>
+        </div>
+        {% include "includes/model_field.html" with field=form.purchase_date %}
+        {% include "includes/model_field.html" with field=form.useful_life_years %}
+      </div></div>
     </section>
     <section class="panel">
       <div class="panel-head"><div><h2><span class="section-number">04</span>圖片與備註</h2></div></div>

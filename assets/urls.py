@@ -12,6 +12,7 @@ urlpatterns = [
     path("images/<int:pk>/", views.asset_image, name="asset_image"),
     path("registrations/images/<int:pk>/", views.registration_image, name="registration_image"),
     path("check-number/", views.asset_number_check, name="asset_number_check"),
+    path("custodians/", views.asset_custodians, name="asset_custodians"),
     path("registrations/", views.registration_list, name="registration_list"),
     path("registrations/new/", views.registration_create, name="registration_create"),
     path("registrations/bulk-upload/", views.registration_bulk_upload, name="registration_bulk_upload"),
