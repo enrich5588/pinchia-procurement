@@ -31,7 +31,7 @@ M365_DEPARTMENT_SYNC_SECONDS=86400
 ./.venv-rebuild/Scripts/python.exe manage.py sync_m365_directory --watch
 ```
 
-系統管理員可在「管理後台 → M365 組織同步狀態」點選「立即同步人員」。也可執行下列指令。
+系統管理員可在「權限管理」點選「立即同步」。也可執行下列指令。
 
 ```powershell
 ./.venv-rebuild/Scripts/python.exe manage.py sync_m365_directory --force

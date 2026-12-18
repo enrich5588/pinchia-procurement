@@ -3,7 +3,16 @@
 {% block title %}權限管理｜品嘉建設集團{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'organization/permissions.css' %}">{% endblock %}
 {% block content %}
-<div class="page-head"><div><p class="eyebrow">ORGANIZATION & ACCESS</p><h1>權限管理</h1><p class="subtitle">從部門到個人，清楚掌握每一份存取權限。</p></div><span class="permission-admin-note">{% include "includes/icon.html" with name="shield" %} 僅系統管理員可編輯</span></div>
+<div class="page-head">
+  <div><p class="eyebrow">ORGANIZATION & ACCESS</p><h1>權限管理</h1><p class="subtitle">從部門到個人，清楚掌握每一份存取權限。</p></div>
+  <div class="actions">
+    <span class="permission-admin-note">{% include "includes/icon.html" with name="shield" %} 僅系統管理員可編輯</span>
+    <form method="post" action="{% url 'permission_sync_directory' %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">
+      {% csrf_token %}
+      <button type="submit" class="btn secondary">立即同步</button>
+    </form>
+  </div>
+</div>
 <div class="permission-summary" aria-label="組織概況">
   <div><span>組織部門</span><strong>{{ department_count }}<small>個部門</small></strong></div>
   <div><span>全部人員</span><strong>{{ user_count }}<small>位同仁</small></strong></div>

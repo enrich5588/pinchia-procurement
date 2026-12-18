@@ -1,12 +1,5 @@
 from django.conf import settings
-from django.contrib import admin, messages
-from django.db import DatabaseError, transaction
-from django.shortcuts import redirect
-from django.urls import path
-from django.views.decorators.http import require_POST
-
-from .audit import audit_context, record
-from .department_sync import DepartmentSyncError, sync_departments
+from django.contrib import admin
 from .models import Department, DepartmentSyncState, MicrosoftIdentity, PermissionAudit, UserProfile
 
 @admin.register(Department)
@@ -23,7 +16,6 @@ class DepartmentAdmin(admin.ModelAdmin):
 
 @admin.register(DepartmentSyncState)
 class DepartmentSyncStateAdmin(admin.ModelAdmin):
-    change_list_template = "admin/platform_stub/departmentsyncstate/change_list.html"
     list_display = ["last_success", "next_attempt", "department_count", "employee_count", "last_error"]
     readonly_fields = ["last_success", "next_attempt", "department_count", "employee_count", "last_error", "lease_until"]
 
@@ -35,33 +27,6 @@ class DepartmentSyncStateAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
-
-    def get_urls(self):
-        sync_view = transaction.non_atomic_requests(self.admin_site.admin_view(require_POST(self.sync_now)))
-        return [path("sync-now/", sync_view, name="platform_stub_departmentsyncstate_sync_now"), *super().get_urls()]
-
-    def sync_now(self, request):
-        if not settings.M365_DEPARTMENT_SYNC_ENABLED:
-            self.message_user(request, "M365 組織同步目前已停用。", messages.WARNING)
-            return redirect("admin:platform_stub_departmentsyncstate_changelist")
-
-        with audit_context(source="M365 手動組織同步", request=request):
-            try:
-                result = sync_departments(force=True)
-            except (DepartmentSyncError, DatabaseError) as error:
-                record("background", outcome="M365 同步失敗")
-                message = str(error) if isinstance(error, DepartmentSyncError) else "資料庫暫時忙碌，請稍後再同步。"
-                self.message_user(request, message, messages.ERROR)
-            else:
-                if result is None:
-                    self.message_user(request, "人員同步正在執行，請稍後查看同步狀態。", messages.WARNING)
-                else:
-                    record("background", outcome="M365 同步成功")
-                    self.message_user(
-                        request, f"已同步 {result['departments']} 個部門與 {result['employees']} 位成員。",
-                        messages.SUCCESS,
-                    )
-        return redirect("admin:platform_stub_departmentsyncstate_changelist")
 
 admin.site.register(UserProfile)
 

@@ -1,20 +1,52 @@
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
+from django.db import DatabaseError, transaction
 from django.db.models import Q, Count
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 from urllib.parse import urlencode
 
+from .audit import audit_context, record
+from .department_sync import DepartmentSyncError, sync_departments
 from .models import Department, PermissionAudit
 from .permission_catalog import DEFAULTS, PERMISSIONS
 from .permission_forms import PermissionEditForm, PermissionTargetForm
 from .permission_service import explicit_rules, revision_for, save_permissions
 from .permissions import resolve_permission
+
+
+@transaction.non_atomic_requests
+@login_required
+@never_cache
+@require_POST
+def permission_sync_directory(request):
+    if not request.user.is_active or not request.user.is_superuser:
+        raise PermissionDenied("只有系統管理員可以同步人員。")
+    destination = reverse("permission_management", query=request.GET)
+    if not settings.M365_DEPARTMENT_SYNC_ENABLED:
+        messages.warning(request, "M365 組織同步目前已停用。")
+        return redirect(destination)
+
+    with audit_context(source="M365 手動組織同步", request=request):
+        try:
+            result = sync_departments(force=True)
+        except (DepartmentSyncError, DatabaseError) as error:
+            record("background", outcome="M365 同步失敗")
+            message = str(error) if isinstance(error, DepartmentSyncError) else "資料庫暫時忙碌，請稍後再同步。"
+            messages.error(request, message)
+        else:
+            if result is None:
+                messages.warning(request, "人員同步正在執行，請稍後查看同步狀態。")
+            else:
+                record("background", outcome="M365 同步成功")
+                messages.success(request, f"已同步 {result['departments']} 個部門與 {result['employees']} 位成員。")
+    return redirect(destination)
 
 
 @login_required

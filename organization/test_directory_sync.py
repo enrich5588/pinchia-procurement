@@ -38,9 +38,9 @@ class DirectorySyncTests(TestCase):
     def test_admin_can_sync_now_and_reschedule_next_sync(self):
         administrator = get_user_model().objects.create_superuser("directory-admin")
         self.client.force_login(administrator)
-        changelist = reverse("admin:platform_stub_departmentsyncstate_changelist")
-        sync_now = reverse("admin:platform_stub_departmentsyncstate_sync_now")
-        self.assertContains(self.client.get(changelist), "立即同步人員")
+        changelist = reverse("permission_management", query={"scope": "user"})
+        sync_now = reverse("permission_sync_directory", query={"scope": "user"})
+        self.assertContains(self.client.get(changelist), "立即同步")
         self.assertEqual(self.client.get(sync_now).status_code, 405)
 
         self.assertRedirects(self.client.post(sync_now), changelist)
@@ -49,6 +49,9 @@ class DirectorySyncTests(TestCase):
         self.assertEqual(first.employee_count, 1)
 
         self.assertRedirects(self.client.post(sync_now), changelist)
+        self.assertEqual(self.http.call_count, 2)
+        self.client.force_login(get_user_model().objects.create_user("ordinary-user"))
+        self.assertEqual(self.client.post(sync_now).status_code, 403)
         self.assertEqual(self.http.call_count, 2)
 
     def test_paging_deduplicates_departments_ignores_guests_and_blank_departments(self):
