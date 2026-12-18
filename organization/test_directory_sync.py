@@ -4,6 +4,7 @@ from uuid import UUID, uuid4
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
+from django.urls import reverse
 from django.utils import timezone
 
 from .department_sync import DepartmentSyncError, fetch_directory, sync_departments
@@ -25,7 +26,7 @@ def page(users, **extra):
 
 
 @override_settings(M365_TENANT_ID=TENANT, M365_DEPARTMENT_SYNC_ENABLED=True,
-                   M365_DEPARTMENT_SYNC_SECONDS=21600)
+                   M365_DEPARTMENT_SYNC_SECONDS=86400)
 class DirectorySyncTests(TestCase):
     def setUp(self):
         self.client_mock = patch("organization.department_sync.build_client").start()
@@ -33,6 +34,22 @@ class DirectorySyncTests(TestCase):
         self.http = patch("organization.department_sync.requests.get").start()
         self.http.return_value = page([employee()])
         self.addCleanup(patch.stopall)
+
+    def test_admin_can_sync_now_and_reschedule_next_sync(self):
+        administrator = get_user_model().objects.create_superuser("directory-admin")
+        self.client.force_login(administrator)
+        changelist = reverse("admin:platform_stub_departmentsyncstate_changelist")
+        sync_now = reverse("admin:platform_stub_departmentsyncstate_sync_now")
+        self.assertContains(self.client.get(changelist), "立即同步人員")
+        self.assertEqual(self.client.get(sync_now).status_code, 405)
+
+        self.assertRedirects(self.client.post(sync_now), changelist)
+        first = DepartmentSyncState.objects.get(pk=1)
+        self.assertEqual(first.next_attempt - first.last_success, timedelta(hours=24))
+        self.assertEqual(first.employee_count, 1)
+
+        self.assertRedirects(self.client.post(sync_now), changelist)
+        self.assertEqual(self.http.call_count, 2)
 
     def test_paging_deduplicates_departments_ignores_guests_and_blank_departments(self):
         next_link = "https://graph.microsoft.com/v1.0/users?$skiptoken=opaque"

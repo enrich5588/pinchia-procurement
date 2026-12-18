@@ -8,7 +8,7 @@ from organization.audit import audit_context, record
 
 
 class Command(BaseCommand):
-    help = "同步 M365 全公司部門與員工；--watch 持續自動更新（預設每六小時），失敗十五分鐘後重試。"
+    help = "透過 M365 同步公司部門與員工。--watch 預設每 24 小時更新，失敗後 15 分鐘重試。"
 
     def add_arguments(self, parser):
         parser.add_argument("--watch", action="store_true")

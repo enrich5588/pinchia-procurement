@@ -20,10 +20,10 @@
 
 ```dotenv
 M365_DEPARTMENT_SYNC_ENABLED=true
-M365_DEPARTMENT_SYNC_SECONDS=21600
+M365_DEPARTMENT_SYNC_SECONDS=86400
 ```
 
-背景服務啟動時檢查是否到期，首次立即同步，成功後每六小時更新；授權、網路或限流失敗十五分鐘後重試。兩個設定同時控制部門與員工。`./scripts/dev.ps1` 會隨網站啟動背景服務，離開時結束該子程序。直接執行 `runserver` 不會自動啟動同步程序。
+背景服務啟動時檢查是否到期，首次立即同步，成功後每 24 小時更新。授權、網路或限流失敗後 15 分鐘重試。兩個設定同時控制部門與員工。`./scripts/dev.ps1` 會隨網站啟動與停止背景服務。
 
 正式 Server 需由既有服務管理器持續執行以下獨立 worker，工作目錄、環境設定及資料庫須與網站相同，並設定程序失敗時重新啟動：
 
@@ -31,7 +31,7 @@ M365_DEPARTMENT_SYNC_SECONDS=21600
 ./.venv-rebuild/Scripts/python.exe manage.py sync_m365_directory --watch
 ```
 
-立即手動同步（不等待下次週期）：
+系統管理員可在「管理後台 → M365 組織同步狀態」點選「立即同步人員」。也可執行下列指令。
 
 ```powershell
 ./.venv-rebuild/Scripts/python.exe manage.py sync_m365_directory --force
